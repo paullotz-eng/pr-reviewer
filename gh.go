@@ -19,6 +19,7 @@ type PR struct {
 	Title     string    `json:"title"`
 	Author    string    `json:"author"`
 	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 	URL       string    `json:"url"`
 	IsDraft   bool      `json:"isDraft"`
 	Team      bool      `json:"team"` // author is in your team
@@ -64,7 +65,7 @@ func gh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 // where your review is requested. With a query: a GitHub search within the repo or org.
 func listPRs(ctx context.Context, repo, org, query string, limit int) ([]PR, error) {
 	args := []string{"search", "prs", "--state=open", "--sort=created", "--order=desc",
-		"--limit", strconv.Itoa(limit), "--json", "number,title,author,createdAt,url,isDraft,repository"}
+		"--limit", strconv.Itoa(limit), "--json", "number,title,author,createdAt,updatedAt,url,isDraft,repository"}
 	switch {
 	case repo != "":
 		args = append(args, "--repo", repo)
@@ -84,6 +85,7 @@ func listPRs(ctx context.Context, repo, org, query string, limit int) ([]PR, err
 		Number     int       `json:"number"`
 		Title      string    `json:"title"`
 		CreatedAt  time.Time `json:"createdAt"`
+		UpdatedAt  time.Time `json:"updatedAt"`
 		URL        string    `json:"url"`
 		IsDraft    bool      `json:"isDraft"`
 		Author     struct{ Login string }
@@ -94,7 +96,7 @@ func listPRs(ctx context.Context, repo, org, query string, limit int) ([]PR, err
 	}
 	prs := make([]PR, len(raw))
 	for i, r := range raw {
-		prs[i] = PR{Repo: r.Repository.NameWithOwner, Number: r.Number, Title: r.Title, Author: r.Author.Login, CreatedAt: r.CreatedAt, URL: r.URL, IsDraft: r.IsDraft}
+		prs[i] = PR{Repo: r.Repository.NameWithOwner, Number: r.Number, Title: r.Title, Author: r.Author.Login, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, URL: r.URL, IsDraft: r.IsDraft}
 	}
 	return prs, nil
 }
@@ -129,6 +131,7 @@ func teamPRs(ctx context.Context, repo, org string, members map[string]bool) ([]
 				Number        int       `json:"number"`
 				Title         string    `json:"title"`
 				CreatedAt     time.Time `json:"created_at"`
+				UpdatedAt     time.Time `json:"updated_at"`
 				HTMLURL       string    `json:"html_url"`
 				Draft         bool      `json:"draft"`
 				RepositoryURL string    `json:"repository_url"`
@@ -140,7 +143,7 @@ func teamPRs(ctx context.Context, repo, org string, members map[string]bool) ([]
 		}
 		for _, it := range res.Items {
 			_, name, _ := strings.Cut(it.RepositoryURL, "/repos/")
-			prs = append(prs, PR{Repo: name, Number: it.Number, Title: it.Title, Author: it.User.Login, CreatedAt: it.CreatedAt, URL: it.HTMLURL, IsDraft: it.Draft})
+			prs = append(prs, PR{Repo: name, Number: it.Number, Title: it.Title, Author: it.User.Login, CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt, URL: it.HTMLURL, IsDraft: it.Draft})
 		}
 	}
 	return prs, nil
