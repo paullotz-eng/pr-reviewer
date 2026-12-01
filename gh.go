@@ -307,8 +307,9 @@ func locate(file string, line int, body string) string {
 	return fmt.Sprintf("%s\n\n`%s:%d`", body, file, line)
 }
 
-// signature closes every comment posted to GitHub, so readers can tell it came
-// from this tool. Added at posting time, so it never shows up in the editor.
+// signature closes what this tool posts to GitHub, so readers can tell where it
+// came from: each single comment, or once per review (on its body, not on every
+// inline comment). Added at posting time, so it never shows up in the editor.
 const signature = `<sub><a href="https://github.com/paullotz-eng/pr-reviewer"><img src="https://raw.githubusercontent.com/paullotz-eng/pr-reviewer/main/avatar.svg" width="16" height="16" align="absmiddle" alt="pr-reviewer"></a></sub>`
 
 func sign(body string) string { return body + "\n\n" + signature }
@@ -345,7 +346,7 @@ func submitReview(ctx context.Context, repo string, n int, commitID, event, body
 	}
 	for _, c := range comments {
 		if c.Inline {
-			inline = append(inline, inlineComment{c.File, c.Line, "RIGHT", sign(c.Body)})
+			inline = append(inline, inlineComment{c.File, c.Line, "RIGHT", c.Body})
 		} else {
 			parts = append(parts, locate(c.File, c.Line, c.Body))
 		}

@@ -57,8 +57,9 @@ conventions-file = /path/to/local/frontend-conventions.md
   "refuted by the challenger" to see them), unresolved ones become non-blocking,
   and the verdict drops from request changes to comment if nothing blocks anymore.
 
-- **Signature:** every comment and review posted ends with a small owl that
-  links to this repo. It is added when posting, so it doesn't appear in the
+- **Signature:** a small owl that links to this repo ends each comment posted
+  on its own, and each submitted review once (on the review body, not on every
+  inline comment in it). It is added when posting, so it doesn't appear in the
   editor.
 
 - **Overview:** each review starts with a short summary of what the PR changes
