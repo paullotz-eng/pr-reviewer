@@ -35,7 +35,7 @@ conventions-file = /path/to/local/frontend-conventions.md
 - **Search:** typing filters the list (title, author, repo, number). Enter runs a
   GitHub search within `-repo`, or the team's org. Qualifiers like `author:x` work.
 - **Team tags:** PRs by members of `-team` get a `team` tag, yours get `you`.
-  "Only my team" hides the rest.
+  "My team" hides the rest.
 - **Sort and date filters:** sort by last update or creation, and show only PRs
   created or updated in the last 24h / 7 / 30 / 90 days. Remembered across visits.
 - **Frontend conventions:** with `-conventions <path>`, if a PR touches

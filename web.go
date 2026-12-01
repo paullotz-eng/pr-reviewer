@@ -131,7 +131,7 @@ var dateOptions = []struct {
 	Days  int
 	Value string
 	Label string
-}{{0, "", "any time"}, {1, "1", "last 24h"}, {7, "7", "last 7 days"}, {30, "30", "last 30 days"}, {90, "90", "last 90 days"}}
+}{{0, "", "Any time"}, {1, "1", "Last 24h"}, {7, "7", "Last 7 days"}, {30, "30", "Last 30 days"}, {90, "90", "Last 90 days"}}
 
 // listFilter is what the sidebar form asks for.
 type listFilter struct {
@@ -213,7 +213,7 @@ func (a *app) prs(w http.ResponseWriter, r *http.Request) {
 		key := prKey(prs[i].Repo, prs[i].Number)
 		prs[i].Status, prs[i].StatusKind = reviewStatus(a.store.get(key), a.runs.isRunning(key))
 	}
-	a.render(w, "prs", map[string]any{"PRs": f.apply(prs, time.Now()), "Sort": f.Sort, "Open": f.Open})
+	a.render(w, "prs", map[string]any{"PRs": f.apply(prs, time.Now()), "Total": len(prs), "Sort": f.Sort, "Open": f.Open})
 }
 
 // list returns a copy of the PRs for a GitHub search, from the cache unless

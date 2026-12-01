@@ -12,25 +12,33 @@
 <aside>
   <header><h1><img src="/favicon.svg" alt="">Open pull requests</h1><button type="button" onclick="reloadList('')">Refresh</button></header>
   {{template "usage" .Usage}}
-  <form id="filters" class="search" onsubmit="return false"
+  <form id="filters" class="filters" onsubmit="return false"
         hx-get="/prs" hx-target="#prs" hx-sync="this:replace"
         hx-trigger="load, change, input changed delay:150ms from:#q">
-    <input type="search" id="q" name="q" placeholder="Filter… (Enter to search GitHub)" autocomplete="off"
-           onkeydown="if (event.key === 'Enter') { event.preventDefault(); reloadList(this.value.trim()) }">
+    <div class="searchbox">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg>
+      <input type="search" id="q" name="q" placeholder="Filter pull requests" autocomplete="off" aria-label="Filter pull requests"
+             onkeydown="if (event.key === 'Enter') { event.preventDefault(); reloadList(this.value.trim()) }">
+      <kbd title="Press Enter to search GitHub instead of the list">↵ search GitHub</kbd>
+    </div>
     <input type="hidden" name="searched">
     <input type="hidden" name="open">
     <div class="row">
-      <label><input type="checkbox" name="team" value="1"> Only my team</label>
-      <select name="sort" title="Sort pull requests">
-        <option value="updated">Recently updated</option>
-        <option value="created"{{if eq .Filter.Sort "created"}} selected{{end}}>Newest</option>
-      </select>
+      <div class="segmented" role="radiogroup" aria-label="Authors">
+        <label><input type="radio" name="team" value="" checked>All</label>
+        <label><input type="radio" name="team" value="1">My team</label>
+      </div>
+      <span id="pr-count"></span>
     </div>
-    <div class="row">
-      <label>Created <select name="created" title="Only PRs created within">
+    <div class="selects">
+      <label>Sort<select name="sort">
+        <option value="updated">Last updated</option>
+        <option value="created"{{if eq .Filter.Sort "created"}} selected{{end}}>Newest</option>
+      </select></label>
+      <label>Created<select name="created" class="date">
         {{- range .Dates}}<option value="{{.Value}}"{{if eq .Days $.Filter.Created}} selected{{end}}>{{.Label}}</option>{{end -}}
       </select></label>
-      <label>Updated <select name="updated" title="Only PRs updated within">
+      <label>Updated<select name="updated" class="date">
         {{- range .Dates}}<option value="{{.Value}}"{{if eq .Days $.Filter.Updated}} selected{{end}}>{{.Label}}</option>{{end -}}
       </select></label>
     </div>

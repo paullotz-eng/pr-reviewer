@@ -79,8 +79,8 @@ func TestRender(t *testing.T) {
 	renders := map[string]func(w *httptest.ResponseRecorder){
 		"index":   func(w *httptest.ResponseRecorder) { a.index(w, httptest.NewRequest("GET", "/", nil)) },
 		"usage":   func(w *httptest.ResponseRecorder) { a.render(w, "usage", usageViewOf(usage, now)) },
-		"prs":     func(w *httptest.ResponseRecorder) { a.render(w, "prs", map[string]any{"PRs": []PR{pr}, "Sort": "updated", "Open": ""}) },
-		"empty":   func(w *httptest.ResponseRecorder) { a.render(w, "prs", map[string]any{"PRs": []PR{}, "Sort": "updated", "Open": ""}) },
+		"prs":     func(w *httptest.ResponseRecorder) { a.render(w, "prs", map[string]any{"PRs": []PR{pr}, "Total": 3, "Sort": "updated", "Open": ""}) },
+		"empty":   func(w *httptest.ResponseRecorder) { a.render(w, "prs", map[string]any{"PRs": []PR{}, "Total": 0, "Sort": "updated", "Open": ""}) },
 		"pr":      func(w *httptest.ResponseRecorder) { a.render(w, "pr", map[string]any{"PR": pr, "Base": "/pr/acme/shop/1", "Force": true}) },
 		"review":  func(w *httptest.ResponseRecorder) { a.renderReview(w, "/pr/acme/shop/1", rev, true) },
 		"comment": func(w *httptest.ResponseRecorder) { a.render(w, "comment", commentView{Comment: c, Error: "nope"}) },
