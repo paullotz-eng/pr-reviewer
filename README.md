@@ -6,7 +6,9 @@ Local web app: list open PRs → click one → Claude reviews it → edit the su
 [Conventional Comments](https://conventionalcomments.org), then post them one by
 one or submit them together as a GitHub review with a verdict.
 
-Requires `gh` (authenticated) and `claude` on your PATH. No Go dependencies.
+Requires `gh` (authenticated) and `claude` on your PATH. No Go dependencies: the
+frontend is Go templates in `web/`, swapped in by [htmx](https://htmx.org)
+(vendored and embedded in the binary).
 
 ```sh
 go build -o pr-reviewer . && ./pr-reviewer             # PRs where your review is requested
@@ -34,6 +36,8 @@ conventions-file = /path/to/local/frontend-conventions.md
   GitHub search within `-repo`, or the team's org. Qualifiers like `author:x` work.
 - **Team tags:** PRs by members of `-team` get a `team` tag, yours get `you`.
   "Only my team" hides the rest.
+- **Sort and date filters:** sort by last update or creation, and show only PRs
+  created or updated in the last 24h / 7 / 30 / 90 days. Remembered across visits.
 - **Frontend conventions:** with `-conventions <path>`, if a PR touches
   `.tsx`/`.jsx`/`use-*.ts`, that file from the PR's base branch is added to the
   review (falls back to `-conventions-file`). Only important violations are

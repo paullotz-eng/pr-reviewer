@@ -108,25 +108,26 @@ func TestRemoteMatches(t *testing.T) {
 func TestGuard(t *testing.T) {
 	h := guard("127.0.0.1:7777", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	cases := []struct {
-		name, method, host, origin, ctype string
-		want                              int
+		name, method, host, origin string
+		htmx                       bool
+		want                       int
 	}{
-		{"page load", "GET", "127.0.0.1:7777", "", "", 200},
-		{"localhost alias", "GET", "localhost:7777", "", "", 200},
-		{"dns rebinding", "GET", "evil.example:7777", "", "", 403},
-		{"app POST", "POST", "127.0.0.1:7777", "http://127.0.0.1:7777", "application/json", 200},
-		{"cross-site POST", "POST", "127.0.0.1:7777", "https://evil.example", "application/json", 403},
-		{"no origin POST", "POST", "127.0.0.1:7777", "", "application/json", 403},
-		{"text/plain form POST", "POST", "127.0.0.1:7777", "http://127.0.0.1:7777", "text/plain", 415},
+		{"page load", "GET", "127.0.0.1:7777", "", false, 200},
+		{"localhost alias", "GET", "localhost:7777", "", false, 200},
+		{"dns rebinding", "GET", "evil.example:7777", "", false, 403},
+		{"app POST", "POST", "127.0.0.1:7777", "http://127.0.0.1:7777", true, 200},
+		{"cross-site POST", "POST", "127.0.0.1:7777", "https://evil.example", true, 403},
+		{"no origin POST", "POST", "127.0.0.1:7777", "", true, 403},
+		{"plain form POST", "POST", "127.0.0.1:7777", "http://127.0.0.1:7777", false, 403},
 	}
 	for _, c := range cases {
-		req := httptest.NewRequest(c.method, "/api/comment", nil)
+		req := httptest.NewRequest(c.method, "/pr/acme/shop/1/submit", nil)
 		req.Host = c.host
 		if c.origin != "" {
 			req.Header.Set("Origin", c.origin)
 		}
-		if c.ctype != "" {
-			req.Header.Set("Content-Type", c.ctype)
+		if c.htmx {
+			req.Header.Set("HX-Request", "true")
 		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)

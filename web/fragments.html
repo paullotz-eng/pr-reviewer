@@ -1,0 +1,113 @@
+{{/* Fragments that htmx swaps into the page. Elements with white-space:pre-wrap
+     (.summary, .body) are kept on one line so template whitespace doesn't show. */}}
+
+{{define "usage" -}}
+<div id="usage" title="Claude plan usage, as reported by the last claude call"
+     hx-get="/usage" hx-swap="outerHTML" hx-trigger="{{if .Known}}every 60s{{else}}every 3s{{end}}, usage from:body">
+  {{- if .Known}}{{range .Windows}}<span title="{{.Title}}">{{.Name}}<span class="bar {{.Level}}"><i style="width:{{.Pct}}%"></i></span>{{.Left}}% left</span>{{end}}
+  {{- else}}Claude usage: checking…{{end -}}
+</div>
+{{- end}}
+
+{{define "prs" -}}
+{{range .PRs -}}
+<div class="pr{{if eq (key .) $.Open}} active{{end}}" data-key="{{key .}}" hx-get="/pr/{{.Repo}}/{{.Number}}" hx-target="#main">
+  <div class="title">{{.Title}}{{if .Mine}}<span class="tag you">you</span>{{else if .Team}}<span class="tag team">team</span>{{end}}{{if .IsDraft}}<span class="draft">draft</span>{{end}}</div>
+  <div class="meta">
+    <span>{{.Repo}}#{{.Number}} · @{{.Author}} · {{if eq $.Sort "created"}}{{ago .CreatedAt}}{{else}}updated {{ago .UpdatedAt}}{{end}}</span>
+    {{- if .Status}}<span class="status-tag {{.StatusKind}}" title="{{if eq .StatusKind "running"}}Claude is reviewing this PR{{else}}Stored review: click the PR to open it{{end}}">{{.Status}}</span>{{end}}
+  </div>
+</div>
+{{- else -}}
+<p class="empty" style="padding:16px">No matching pull requests. Press Enter to search GitHub.</p>
+{{- end}}
+{{- end}}
+
+{{define "error" -}}
+<p class="error" style="padding:16px">{{.}}</p>
+{{- end}}
+
+{{/* The PR header, and a placeholder that starts the review as soon as it loads. */}}
+{{define "pr" -}}
+<div><h2>{{.PR.Title}}</h2><a href="{{.PR.URL}}" target="_blank">{{.PR.Repo}}#{{.PR.Number}}</a>{{with .PR.Author}} · @{{.}}{{end}}{{if not .PR.CreatedAt.IsZero}} · {{ago .PR.CreatedAt}}{{end}}</div>
+<div id="review" hx-post="{{.Base}}/review" hx-trigger="load" hx-swap="outerHTML"{{if .Force}} hx-vals='{"force": "1"}'{{end}}>
+  <p class="empty"><span class="spinner"></span>Claude is reviewing this PR… (this can take a minute or two)</p>
+</div>
+{{- end}}
+
+{{define "review-error" -}}
+<div id="review"><p class="error">{{.}}</p></div>
+{{- end}}
+
+{{/* The whole review is one form: ticked comments and their (edited) bodies are submitted together. */}}
+{{define "review" -}}
+<form id="review" hx-post="{{.Base}}/submit" hx-swap="outerHTML" hx-disabled-elt="find button.primary" hx-disinherit="*">
+  <div class="summary">
+    {{- with .Rev.Overview}}<div class="overview">{{.}}</div>{{end -}}
+    <div class="verdict {{.Rev.Verdict}}">{{verdict .Rev.Verdict}}
+      {{- with .Rev.Conventions}}<span class="tag conv">{{.}}</span>{{end}}
+      {{- with .Rev.Challenge}}<span class="tag chal">{{.}}</span>{{end -}}
+      <button type="button" style="margin-left:12px" hx-get="{{.Base}}?force=1" hx-target="#main" hx-swap="innerHTML">Re-run review</button></div>
+    {{- .Rev.Summary}}
+    {{- if .Outdated}}<div class="warn">New commits were pushed after this review. Line numbers may be off: re-run it before posting.</div>{{end -}}
+  </div>
+  <div class="hint">{{len .Comments}} suggested comments, sorted by severity and importance. Edit them, post one now, or tick them and submit them together as one review.</div>
+  {{range .Comments}}{{template "comment" .}}{{end}}
+  {{with .Rev.Rejected -}}
+  <details class="rejected">
+    <summary>{{len .}} finding(s) refuted by the challenger, not shown above</summary>
+    {{range .}}<div class="comment {{.Severity}}" style="cursor:default"><div class="loc">{{loc .}}</div>{{template "preview" .}}<div class="challenge refuted">{{challengeReason .Challenge}}</div></div>{{end}}
+  </details>
+  {{- end}}
+  <div class="submit">
+    <textarea name="body" placeholder="Review summary (optional, posted as the review body)"></textarea>
+    <div class="row">
+      <select name="event">
+        {{- range events}}<option value="{{.Value}}"{{if eq .Value $.Event}} selected{{end}}>{{.Label}}</option>{{end -}}
+      </select>
+      <button class="primary">Submit review with <span class="count">{{plural .Picked "comment"}}</span></button>
+      <span class="status" id="submit-status"></span>
+    </div>
+  </div>
+</form>
+{{- end}}
+
+{{define "comment" -}}
+<div class="comment {{.Severity}}{{if .PostedURL}} posted{{end}}{{if .Error}} failed{{end}}"{{if .Edited}} data-edited{{end}}>
+  <div class="top">
+    <input type="checkbox" name="pick" value="{{.Index}}" title="Include in the review"{{if .PostedURL}} disabled{{else if .Picked}} checked{{end}}>
+    <span class="sev">{{.Severity}}</span><span>importance {{.Importance}}/10</span><span class="loc">{{loc .Comment}}</span>
+    <span class="status">
+      {{- if .PostedURL}}<a href="{{.PostedURL}}" target="_blank">✓ posted</a>
+      {{- else if .Error}}failed: {{.Error}}
+      {{- else if .Edited}}<span class="edited">edited</span>{{end -}}
+    </span>
+  </div>
+  {{/* After an edit, show the exact text that will be posted. */}}
+  <div class="view">{{if .Edited}}<div class="body">{{.Body}}</div>{{else}}{{template "preview" .Comment}}{{end}}</div>
+  {{- if not .PostedURL}}
+  <textarea class="edit" name="body-{{.Index}}" hidden oninput="markEdited(this)">{{.Body}}</textarea>
+  {{- end}}
+  {{- with .Challenge}}
+  <div class="challenge {{challengeOutcome .}}">challenger {{challengeOutcome .}}: {{challengeReason .}}</div>
+  {{- end}}
+  {{- if not .PostedURL}}
+  <div class="actions">
+    <button type="button" onclick="toggleEdit(this)">Edit</button>
+    <button type="button" hx-post="{{.Base}}/comment/{{.Index}}" hx-target="closest .comment" hx-swap="outerHTML" hx-indicator="closest .comment">Post now</button>
+  </div>
+  {{- end}}
+</div>
+{{- end}}
+
+{{/* Readable preview of a comment; the posted body carries the extension's badge markdown. */}}
+{{define "preview" -}}
+{{if not .Decoration -}}
+<div class="body">{{.Body}}</div>{{/* reviews stored before the Pullpo format */}}
+{{- else -}}
+<div><span class="cc" style="background:#{{labelColor .Label}}">{{.Label}} <span class="dec">{{.Decoration}}</span></span><span class="subject">{{.Subject}}</span>
+  {{- range .Topics}}<span class="topic">{{.}}</span>{{end}}
+  {{- with .Discussion}}<div class="body">{{.}}</div>{{end -}}
+</div>
+{{- end}}
+{{- end}}

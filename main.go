@@ -17,18 +17,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
-
-//go:embed index.html
-var indexHTML []byte
-
-//go:embed avatar.svg
-var avatarSVG []byte
 
 func main() {
 	home, _ := os.UserHomeDir()
@@ -105,159 +98,15 @@ func main() {
 		log.Printf("watching for new PRs by %s every %s", *team, *watch)
 	}
 
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Write(indexHTML)
-	})
-
-	mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "image/svg+xml")
-		w.Write(avatarSVG)
-	})
-
-	mux.HandleFunc("GET /api/prs", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		q := strings.TrimSpace(r.URL.Query().Get("q"))
-		prs, err := listPRs(ctx, *repo, org, q, *limit)
-		// Team PRs rarely request your review directly (they ask a team, or
-		// you already reviewed), so add them to the default list.
-		if err == nil && q == "" && len(members) > 0 {
-			var team []PR
-			if team, err = teamPRs(ctx, *repo, org, members); err == nil {
-				prs = mergePRs(prs, team)
-			}
-		}
-		for i := range prs {
-			prs[i].Mine = prs[i].Author == me
-			prs[i].Team = members[prs[i].Author]
-			key := prKey(prs[i].Repo, prs[i].Number)
-			prs[i].Status, prs[i].StatusKind = reviewStatus(st.get(key), runs.isRunning(key))
-		}
-		reply(w, prs, err)
-	})
-
-	mux.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
-		reply(w, opts.Usage.get(), nil)
-	})
-
-	mux.HandleFunc("POST /api/review", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Repo   string `json:"repo"`
-			Number int    `json:"number"`
-			Force  bool   `json:"force"`
-		}
-		if !decode(w, r, &req) {
-			return
-		}
-		key := req.Repo + "#" + strconv.Itoa(req.Number)
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
-		defer cancel()
-		sha, err := prHeadSHA(ctx, req.Repo, req.Number)
-		if err != nil {
-			reply(w, nil, err)
-			return
-		}
-		type resp struct {
-			*Review
-			Outdated bool `json:"outdated"` // new commits since the review
-		}
-		if cached := st.get(key); cached != nil && !req.Force {
-			reply(w, resp{cached, cached.HeadSHA != sha}, nil)
-			return
-		}
-		rev, err := reviewPR(ctx, req.Repo, req.Number)
-		if err != nil {
-			reply(w, nil, err)
-			return
-		}
-		reply(w, resp{rev, rev.HeadSHA != sha}, nil)
-	})
-
-	// Post one comment right away.
-	mux.HandleFunc("POST /api/comment", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Repo   string `json:"repo"`
-			Number int    `json:"number"`
-			Index  int    `json:"index"`
-			Body   string `json:"body"` // possibly edited
-		}
-		if !decode(w, r, &req) {
-			return
-		}
-		key := req.Repo + "#" + strconv.Itoa(req.Number)
-		rev := st.get(key)
-		if rev == nil || req.Index < 0 || req.Index >= len(rev.Comments) {
-			reply(w, nil, errors.New("unknown review or comment, re-run the review"))
-			return
-		}
-		c := rev.Comments[req.Index]
-		c.Body = req.Body
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		url, err := postComment(ctx, req.Repo, req.Number, rev.HeadSHA, c)
-		if err == nil {
-			log.Printf("posted comment on %s: %s", key, url)
-			st.markPosted(key, map[int]string{req.Index: req.Body}, url)
-		}
-		reply(w, map[string]string{"url": url}, err)
-	})
-
-	// Submit selected comments as one GitHub review.
-	mux.HandleFunc("POST /api/submit", func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Repo     string `json:"repo"`
-			Number   int    `json:"number"`
-			Event    string `json:"event"`
-			Body     string `json:"body"`
-			Comments []struct {
-				Index int    `json:"index"`
-				Body  string `json:"body"`
-			} `json:"comments"`
-		}
-		if !decode(w, r, &req) {
-			return
-		}
-		if !slices.Contains([]string{"COMMENT", "APPROVE", "REQUEST_CHANGES"}, req.Event) {
-			reply(w, nil, fmt.Errorf("invalid event %q", req.Event))
-			return
-		}
-		key := req.Repo + "#" + strconv.Itoa(req.Number)
-		rev := st.get(key)
-		if rev == nil {
-			reply(w, nil, errors.New("unknown review, re-run it"))
-			return
-		}
-		var comments []Comment
-		bodies := map[int]string{}
-		for _, sel := range req.Comments {
-			if sel.Index < 0 || sel.Index >= len(rev.Comments) {
-				reply(w, nil, fmt.Errorf("unknown comment %d", sel.Index))
-				return
-			}
-			c := rev.Comments[sel.Index]
-			c.Body = sel.Body
-			comments = append(comments, c)
-			bodies[sel.Index] = sel.Body
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		url, err := submitReview(ctx, req.Repo, req.Number, rev.HeadSHA, req.Event, req.Body, comments)
-		if err == nil {
-			log.Printf("submitted %s review on %s with %d comments: %s", req.Event, key, len(comments), url)
-			st.markPosted(key, bodies, url)
-		}
-		reply(w, map[string]string{"url": url}, err)
-	})
+	a := &app{repo: *repo, org: org, me: me, limit: *limit, members: members, plainCC: opts.PlainCC,
+		usage: opts.Usage, store: st, runs: runs, review: reviewPR, lists: map[string][]PR{}}
 
 	u := "http://" + *addr
 	log.Printf("PR reviewer running at %s", u)
 	if !*noOpen {
 		go openBrowser(u)
 	}
-	srv := &http.Server{Addr: *addr, Handler: guard(*addr, mux), BaseContext: func(net.Listener) context.Context { return ctx }}
+	srv := &http.Server{Addr: *addr, Handler: guard(*addr, a.routes()), BaseContext: func(net.Listener) context.Context { return ctx }}
 	go func() {
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -272,7 +121,9 @@ func main() {
 }
 
 // guard blocks requests from other websites: DNS rebinding (foreign Host) and
-// cross-site POSTs (foreign Origin, or a non-JSON body that skips CORS preflight).
+// cross-site POSTs (foreign Origin, or no HX-Request header: a custom header
+// forces a CORS preflight, which this server never answers, so plain HTML forms
+// on other sites can't post here).
 func guard(addr string, h http.Handler) http.Handler {
 	_, port, _ := net.SplitHostPort(addr)
 	local := func(hostport string) bool {
@@ -290,8 +141,8 @@ func guard(addr string, h http.Handler) http.Handler {
 				http.Error(w, "forbidden origin", http.StatusForbidden)
 				return
 			}
-			if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-				http.Error(w, "content type must be application/json", http.StatusUnsupportedMediaType)
+			if r.Header.Get("HX-Request") != "true" {
+				http.Error(w, "missing HX-Request header", http.StatusForbidden)
 				return
 			}
 		}
@@ -361,24 +212,6 @@ func (s *store) save() {
 	if err != nil {
 		log.Printf("saving reviews: %v", err)
 	}
-}
-
-func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		reply(w, nil, err)
-		return false
-	}
-	return true
-}
-
-func reply(w http.ResponseWriter, v any, err error) {
-	w.Header().Set("Content-Type", "application/json")
-	if err != nil {
-		log.Print(err)
-		w.WriteHeader(http.StatusInternalServerError)
-		v = map[string]string{"error": err.Error()}
-	}
-	json.NewEncoder(w).Encode(v)
 }
 
 // configPath is $XDG_CONFIG_HOME/pr-reviewer/config, or ~/.config/pr-reviewer/config.

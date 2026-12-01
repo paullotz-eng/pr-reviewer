@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PR Reviewer</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/htmx.min.js"></script>
+<script src="/static/app.js"></script>
+</head>
+<body>
+<aside>
+  <header><h1><img src="/favicon.svg" alt="">Open pull requests</h1><button type="button" onclick="reloadList('')">Refresh</button></header>
+  {{template "usage" .Usage}}
+  <form id="filters" class="search" onsubmit="return false"
+        hx-get="/prs" hx-target="#prs" hx-sync="this:replace"
+        hx-trigger="load, change, input changed delay:150ms from:#q">
+    <input type="search" id="q" name="q" placeholder="Filter… (Enter to search GitHub)" autocomplete="off"
+           onkeydown="if (event.key === 'Enter') { event.preventDefault(); reloadList(this.value.trim()) }">
+    <input type="hidden" name="searched">
+    <input type="hidden" name="open">
+    <div class="row">
+      <label><input type="checkbox" name="team" value="1"> Only my team</label>
+      <select name="sort" title="Sort pull requests">
+        <option value="updated">Recently updated</option>
+        <option value="created"{{if eq .Filter.Sort "created"}} selected{{end}}>Newest</option>
+      </select>
+    </div>
+    <div class="row">
+      <label>Created <select name="created" title="Only PRs created within">
+        {{- range .Dates}}<option value="{{.Value}}"{{if eq .Days $.Filter.Created}} selected{{end}}>{{.Label}}</option>{{end -}}
+      </select></label>
+      <label>Updated <select name="updated" title="Only PRs updated within">
+        {{- range .Dates}}<option value="{{.Value}}"{{if eq .Days $.Filter.Updated}} selected{{end}}>{{.Label}}</option>{{end -}}
+      </select></label>
+    </div>
+  </form>
+  <div id="prs"><p class="empty" style="padding:16px">Loading…</p></div>
+  {{/* Enter, Refresh and the minute poll refetch from GitHub; the form above only re-filters. */}}
+  <div id="reload" hidden hx-get="/prs" hx-vals='{"refresh": "1"}' hx-include="#filters" hx-target="#prs" hx-sync="#filters:replace"
+       hx-trigger="reload, every 60s [document.visibilityState === 'visible' && !document.querySelector('#filters [name=searched]').value]"></div>
+</aside>
+<main id="main"><p class="empty">Pick a pull request to review it.</p></main>
+</body>
+</html>
