@@ -1,4 +1,6 @@
-package main
+// Package watch reviews new pull requests by team members automatically and
+// shows a desktop notification with the verdict.
+package watch
 
 import (
 	"context"
@@ -7,43 +9,47 @@ import (
 	"os/exec"
 	"runtime"
 	"time"
+
+	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/review"
 )
 
-// watcher polls for open PRs and reviews the new ones by team members.
-type watcher struct {
-	every   time.Duration
-	since   time.Time // only PRs opened after this are reviewed automatically
-	repo    string
-	org     string
-	me      string
-	members map[string]bool
-	review  func(ctx context.Context, repo string, n int) (*Review, error)
-	known   func(key string) bool // already reviewed or running
+// Watcher polls for open PRs and reviews the new ones by team members.
+type Watcher struct {
+	Every   time.Duration
+	Since   time.Time // only PRs opened after this are reviewed automatically
+	Repo    string    // watch this repo, or else the whole org
+	Org     string
+	Me      string // your login; your own PRs aren't reviewed
+	Members map[string]bool
+	Review  func(ctx context.Context, repo string, n int) (*review.Review, error)
+	Known   func(key string) bool // already reviewed or running
 }
 
 // due reports whether a PR should be reviewed automatically.
-func (w *watcher) due(pr PR) bool {
-	return w.members[pr.Author] &&
-		pr.Author != w.me &&
+func (w *Watcher) due(pr github.PR) bool {
+	return w.Members[pr.Author] &&
+		pr.Author != w.Me &&
 		!pr.IsDraft &&
-		pr.CreatedAt.After(w.since) &&
-		!w.known(prKey(pr.Repo, pr.Number))
+		pr.CreatedAt.After(w.Since) &&
+		!w.Known(pr.Key())
 }
 
-func (w *watcher) run(ctx context.Context) {
+// Run checks for new PRs every w.Every until ctx is cancelled.
+func (w *Watcher) Run(ctx context.Context) {
 	for {
 		w.poll(ctx)
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(w.every):
+		case <-time.After(w.Every):
 		}
 	}
 }
 
-func (w *watcher) poll(ctx context.Context) {
+func (w *Watcher) poll(ctx context.Context) {
 	listCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	prs, err := teamPRs(listCtx, w.repo, w.org, w.members)
+	prs, err := github.TeamPRs(listCtx, w.Repo, w.Org, w.Members)
 	cancel()
 	if err != nil {
 		log.Printf("watch: %v", err)
@@ -57,18 +63,18 @@ func (w *watcher) poll(ctx context.Context) {
 	}
 }
 
-func (w *watcher) reviewAndNotify(ctx context.Context, pr PR) {
-	key := prKey(pr.Repo, pr.Number)
+func (w *Watcher) reviewAndNotify(ctx context.Context, pr github.PR) {
+	key := pr.Key()
 	log.Printf("watch: new PR by @%s, reviewing %s ...", pr.Author, key)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	rev, err := w.review(ctx, pr.Repo, pr.Number)
+	rev, err := w.Review(ctx, pr.Repo, pr.Number)
 	if err != nil {
 		log.Printf("watch: %s: %v", key, err)
 		return
 	}
 	notify(
-		fmt.Sprintf("%s: %s", key, verdictText(rev.Verdict)),
+		fmt.Sprintf("%s: %s", key, review.VerdictText(rev.Verdict)),
 		fmt.Sprintf("@%s: %s (%d comments)", pr.Author, pr.Title, len(rev.Comments)),
 	)
 }

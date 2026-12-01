@@ -36,8 +36,8 @@
 </span>
 
 {{range .PRs -}}
-<div class="pr{{if eq (key .) $.Open}} active{{end}}"
-     data-key="{{key .}}"
+<div class="pr{{if eq .Key $.Open}} active{{end}}"
+     data-key="{{.Key}}"
      hx-get="/pr/{{.Repo}}/{{.Number}}"
      hx-target="#main">
   <div class="title">

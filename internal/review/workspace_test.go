@@ -1,4 +1,4 @@
-package main
+package review
 
 import (
 	"context"
@@ -38,7 +38,7 @@ func TestCleanStaleCheckouts(t *testing.T) {
 	old := time.Now().Add(-time.Hour)
 	os.Chtimes(stale, old, old)
 
-	cleanStaleCheckouts(tmp, 20*time.Minute)
+	CleanStaleCheckouts(tmp, 20*time.Minute)
 
 	if _, err := os.Stat(stale); !os.IsNotExist(err) {
 		t.Errorf("stale checkout still there: %v", err)

@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"net/http"
@@ -6,6 +6,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/review"
 )
 
 func TestGuard(t *testing.T) {
@@ -42,47 +46,47 @@ func TestGuard(t *testing.T) {
 
 // Every template renders, and escapes what it shows.
 func TestTemplates(t *testing.T) {
-	a := &app{lists: map[string][]PR{}, reviewer: &reviewer{}}
+	s := &Server{Reviewer: review.NewReviewer(review.Options{}, t.TempDir()+"/reviews.json")}
 	pr := prRef{Repo: "acme/shop", Number: 1}
 	now := time.Now()
 
-	c := Comment{
+	c := review.Comment{
 		Label: "issue", Decoration: "blocking", Subject: "<b>x</b>", Discussion: "why",
 		Severity: "high", Importance: 8, File: "a.go", Line: 3, Challenge: "confirmed: real bug",
 	}
-	c.Body = renderComment(c, false)
+	c.Body = review.RenderComment(c, false)
 	edited := c
 	edited.Body = "my own words"
 	posted := c
 	posted.PostedURL = "https://github.com/acme/shop/pull/1#r1"
-	rev := &Review{
+	rev := &review.Review{
 		Overview: "o",
 		Summary:  "s",
 		Verdict:  "request_changes",
-		Comments: []Comment{c, edited, posted},
-		Rejected: []Comment{{Body: "old style", Severity: "low", Challenge: "refuted: guarded"}},
+		Comments: []review.Comment{c, edited, posted},
+		Rejected: []review.Comment{{Body: "old style", Severity: "low", Challenge: "refuted: guarded"}},
 	}
-	listed := PR{
-		Repo: "acme/shop", Number: 1, Title: "<script>", Author: "ann",
-		CreatedAt: now, UpdatedAt: now, Status: "1 blocking", StatusKind: "blocking",
+	listed := listItem{
+		PR:     github.PR{Repo: "acme/shop", Number: 1, Title: "<script>", Author: "ann", CreatedAt: now, UpdatedAt: now},
+		Status: "1 blocking", StatusKind: "blocking",
 	}
-	usage := Usage{Windows: map[string]usageWindow{
+	usage := claude.Usage{Windows: map[string]claude.UsageWindow{
 		"five_hour": {Utilization: 0.75, ResetsAt: now.Add(time.Hour).Unix()},
 	}}
 
 	pages := map[string]func(w http.ResponseWriter){
-		"index": func(w http.ResponseWriter) { a.handleIndex(w, httptest.NewRequest("GET", "/", nil)) },
+		"index": func(w http.ResponseWriter) { s.handleIndex(w, httptest.NewRequest("GET", "/", nil)) },
 		"usage": func(w http.ResponseWriter) { render(w, "usage", newUsageView(usage, now)) },
 		"prs": func(w http.ResponseWriter) {
-			render(w, "prs", map[string]any{"PRs": []PR{listed}, "Total": 3, "Sort": "updated", "Open": ""})
+			render(w, "prs", map[string]any{"PRs": []listItem{listed}, "Total": 3, "Sort": "updated", "Open": ""})
 		},
 		"empty list": func(w http.ResponseWriter) {
-			render(w, "prs", map[string]any{"PRs": []PR{}, "Total": 0, "Sort": "updated", "Open": ""})
+			render(w, "prs", map[string]any{"PRs": []listItem{}, "Total": 0, "Sort": "updated", "Open": ""})
 		},
 		"pr": func(w http.ResponseWriter) {
 			render(w, "pr", map[string]any{"PR": listed, "Base": pr.path(), "Force": true})
 		},
-		"review":  func(w http.ResponseWriter) { a.renderReview(w, pr, rev, true) },
+		"review":  func(w http.ResponseWriter) { s.renderReview(w, pr, rev, true) },
 		"comment": func(w http.ResponseWriter) { render(w, "comment", commentView{Comment: c, Error: "nope"}) },
 	}
 	for name, page := range pages {
@@ -96,7 +100,7 @@ func TestTemplates(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	a.renderReview(w, pr, rev, false)
+	s.renderReview(w, pr, rev, false)
 	body := w.Body.String()
 	for _, want := range []string{
 		"2 comments",

@@ -7,7 +7,7 @@ Local web app: list open PRs → click one → Claude reviews it → edit the su
 one or submit them together as a GitHub review with a verdict.
 
 Requires `gh` (authenticated) and `claude` on your PATH. No Go dependencies: the
-frontend is Go templates in `web/`, swapped in by [htmx](https://htmx.org)
+frontend is Go templates in `internal/web/`, swapped in by [htmx](https://htmx.org)
 (vendored and embedded in the binary).
 
 ```sh
@@ -91,5 +91,20 @@ conventions-file = /path/to/local/frontend-conventions.md
   process and removing their checkout. Checkouts left behind by a hard kill
   are removed at the next start, once they are 20 minutes old.
 - **Development:** `air` live-reloads with the included `.air.toml`.
-- The reviewer instructions live in `prompt.md` (embedded at build time). Edit and rebuild
-  to tune the review style.
+- The reviewer instructions live in `internal/review/prompt.md` (embedded at
+  build time). Edit and rebuild to tune the review style.
+
+### Code layout
+
+```
+main.go, config.go     flags, config file and wiring
+internal/github/       everything that talks to GitHub, through the gh CLI
+internal/claude/       running the claude CLI, and the plan usage it reports
+internal/review/       reviewing a PR: prompts, challenger, comment format,
+                       checkout of the PR head, stored reviews
+internal/watch/        auto-reviewing new team PRs
+internal/web/          the web UI: handlers, templates/, static/ (CSS, JS, htmx)
+```
+
+`github` and `claude` don't depend on the rest; `review` builds on them, and
+`watch` and `web` build on `review`.

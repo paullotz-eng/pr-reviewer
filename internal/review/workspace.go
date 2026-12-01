@@ -1,4 +1,4 @@
-package main
+package review
 
 import (
 	"bytes"
@@ -86,10 +86,10 @@ func git(ctx context.Context, dir string, args ...string) error {
 
 const checkoutPrefix = "pr-reviewer-"
 
-// cleanStaleCheckouts removes worktrees in root left behind by a run that was
+// CleanStaleCheckouts removes worktrees in root left behind by a run that was
 // killed mid-review. Younger ones may belong to another running instance (a
 // review times out after 15 minutes), so only those older than minAge go.
-func cleanStaleCheckouts(root string, minAge time.Duration) {
+func CleanStaleCheckouts(root string, minAge time.Duration) {
 	dirs, _ := filepath.Glob(filepath.Join(root, checkoutPrefix+"*"))
 	for _, dir := range dirs {
 		fi, err := os.Stat(dir)

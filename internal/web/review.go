@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"context"
@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/review"
 )
 
 // The review pane: run or load a review, then post its comments.
@@ -28,20 +31,18 @@ func parsePRRef(r *http.Request) (prRef, error) {
 	return prRef{Repo: r.PathValue("owner") + "/" + r.PathValue("name"), Number: n}, nil
 }
 
-func (p prRef) key() string { return prKey(p.Repo, p.Number) }
+func (p prRef) key() string { return github.Key(p.Repo, p.Number) }
 
 // path is the PR's URL in this app.
 func (p prRef) path() string { return fmt.Sprintf("/pr/%s/%d", p.Repo, p.Number) }
 
-func (p prRef) githubURL() string {
-	return fmt.Sprintf("https://github.com/%s/pull/%d", p.Repo, p.Number)
-}
+func (p prRef) githubURL() string { return github.URL(p.Repo, p.Number) }
 
 // reviewView is the review pane: one form, so the ticked comments and their
 // (possibly edited) bodies are submitted together.
 type reviewView struct {
 	Base     string // the PR's URL in this app
-	Rev      *Review
+	Rev      *review.Review
 	Outdated bool // new commits were pushed after the review
 	Comments []commentView
 	Picked   int    // how many comments are ticked
@@ -49,7 +50,7 @@ type reviewView struct {
 }
 
 type commentView struct {
-	Comment
+	review.Comment
 	Index  int    // in Review.Comments
 	Base   string // the PR's URL in this app
 	Picked bool   // ticked for the review
@@ -57,18 +58,17 @@ type commentView struct {
 	Error  string // posting it failed
 }
 
-func newCommentView(pr prRef, i int, c Comment, plainCC bool) commentView {
+func (s *Server) newCommentView(pr prRef, i int, c review.Comment) commentView {
 	return commentView{
 		Comment: c,
 		Index:   i,
 		Base:    pr.path(),
 		Picked:  c.PostedURL == "",
-		// Reviews stored before the Pullpo format have no decoration and show Body as is.
-		Edited: c.Decoration != "" && c.Body != renderComment(c, plainCC),
+		Edited:  s.Reviewer.Edited(c),
 	}
 }
 
-func (a *app) renderReview(w http.ResponseWriter, pr prRef, rev *Review, outdated bool) {
+func (s *Server) renderReview(w http.ResponseWriter, pr prRef, rev *review.Review, outdated bool) {
 	v := reviewView{
 		Base:     pr.path(),
 		Rev:      rev,
@@ -76,7 +76,7 @@ func (a *app) renderReview(w http.ResponseWriter, pr prRef, rev *Review, outdate
 		Event:    strings.ToUpper(rev.Verdict),
 	}
 	for i, c := range rev.Comments {
-		cv := newCommentView(pr, i, c, a.reviewer.opts.PlainCC)
+		cv := s.newCommentView(pr, i, c)
 		if cv.Picked {
 			v.Picked++
 		}
@@ -86,36 +86,36 @@ func (a *app) renderReview(w http.ResponseWriter, pr prRef, rev *Review, outdate
 }
 
 // cachedPR finds a listed PR, for the review header.
-func (a *app) cachedPR(ref prRef) PR {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, prs := range a.lists {
+func (s *Server) cachedPR(ref prRef) github.PR {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, prs := range s.lists {
 		for _, pr := range prs {
 			if pr.Repo == ref.Repo && pr.Number == ref.Number {
 				return pr
 			}
 		}
 	}
-	return PR{Repo: ref.Repo, Number: ref.Number, Title: ref.key(), URL: ref.githubURL()}
+	return github.PR{Repo: ref.Repo, Number: ref.Number, Title: ref.key(), URL: ref.githubURL()}
 }
 
 // handlePR shows a PR's header and a placeholder that starts the review as
 // soon as it loads. With ?force=1, the review is run again.
-func (a *app) handlePR(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handlePR(w http.ResponseWriter, r *http.Request) {
 	pr, err := parsePRRef(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	render(w, "pr", map[string]any{
-		"PR":    a.cachedPR(pr),
+		"PR":    s.cachedPR(pr),
 		"Base":  pr.path(),
 		"Force": r.URL.Query().Get("force") != "",
 	})
 }
 
 // handleReview returns the stored review of a PR, or runs one.
-func (a *app) handleReview(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleReview(w http.ResponseWriter, r *http.Request) {
 	pr, err := parsePRRef(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -125,21 +125,21 @@ func (a *app) handleReview(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
 	defer cancel()
-	sha, err := prHeadSHA(ctx, pr.Repo, pr.Number)
-	rev := a.reviewer.store.get(pr.key())
+	sha, err := github.HeadSHA(ctx, pr.Repo, pr.Number)
+	rev := s.Reviewer.Stored(pr.key())
 	if err == nil && (rev == nil || r.FormValue("force") != "") {
-		rev, err = a.reviewer.review(ctx, pr.Repo, pr.Number)
+		rev, err = s.Reviewer.Review(ctx, pr.Repo, pr.Number)
 	}
 	if err != nil {
 		log.Print(err)
 		render(w, "review-error", err.Error())
 		return
 	}
-	a.renderReview(w, pr, rev, rev.HeadSHA != sha)
+	s.renderReview(w, pr, rev, rev.HeadSHA != sha)
 }
 
 // handleComment posts one comment right away and returns its card.
-func (a *app) handleComment(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleComment(w http.ResponseWriter, r *http.Request) {
 	pr, err := parsePRRef(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -152,7 +152,7 @@ func (a *app) handleComment(w http.ResponseWriter, r *http.Request) {
 	}
 	r.ParseForm()
 
-	rev := a.reviewer.store.get(pr.key())
+	rev := s.Reviewer.Stored(pr.key())
 	if rev == nil || i < 0 || i >= len(rev.Comments) {
 		render(w, "review-error", "unknown review or comment, re-run the review")
 		return
@@ -164,16 +164,16 @@ func (a *app) handleComment(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	url, err := postComment(ctx, pr.Repo, pr.Number, rev.HeadSHA, c)
+	url, err := github.PostComment(ctx, pr.Repo, pr.Number, rev.HeadSHA, c.GitHub())
 
-	card := newCommentView(pr, i, c, a.reviewer.opts.PlainCC)
+	card := s.newCommentView(pr, i, c)
 	if err != nil {
 		log.Print(err)
 		card.Error = err.Error()
 		card.Picked = slices.Contains(r.PostForm["pick"], strconv.Itoa(i))
 	} else {
 		log.Printf("posted comment on %s: %s", pr.key(), url)
-		a.reviewer.store.markPosted(pr.key(), map[int]string{i: c.Body}, url)
+		s.Reviewer.MarkPosted(pr.key(), map[int]string{i: c.Body}, url)
 		card.PostedURL = or(url, pr.githubURL())
 	}
 	render(w, "comment", card)
@@ -181,7 +181,7 @@ func (a *app) handleComment(w http.ResponseWriter, r *http.Request) {
 
 // handleSubmit posts the ticked comments as one GitHub review with a verdict,
 // and returns the updated review.
-func (a *app) handleSubmit(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	pr, err := parsePRRef(r)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -200,13 +200,13 @@ func (a *app) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		fail(fmt.Sprintf("invalid event %q", event))
 		return
 	}
-	rev := a.reviewer.store.get(pr.key())
+	rev := s.Reviewer.Stored(pr.key())
 	if rev == nil {
 		fail("unknown review, re-run it")
 		return
 	}
 
-	var comments []Comment
+	var comments []github.Comment
 	bodies := map[int]string{} // by comment index
 	for _, picked := range r.PostForm["pick"] {
 		i, err := strconv.Atoi(picked)
@@ -218,7 +218,7 @@ func (a *app) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		if edited, ok := r.PostForm["body-"+picked]; ok {
 			c.Body = edited[0]
 		}
-		comments = append(comments, c)
+		comments = append(comments, c.GitHub())
 		bodies[i] = c.Body
 	}
 	if event == "REQUEST_CHANGES" && strings.TrimSpace(body) == "" && len(comments) == 0 {
@@ -228,16 +228,16 @@ func (a *app) handleSubmit(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	url, err := submitReview(ctx, pr.Repo, pr.Number, rev.HeadSHA, event, body, comments)
+	url, err := github.SubmitReview(ctx, pr.Repo, pr.Number, rev.HeadSHA, event, body, comments)
 	if err != nil {
 		log.Print(err)
 		fail("failed: " + err.Error())
 		return
 	}
 	log.Printf("submitted %s review on %s with %d comments: %s", event, pr.key(), len(comments), url)
-	a.reviewer.store.markPosted(pr.key(), bodies, url)
+	s.Reviewer.MarkPosted(pr.key(), bodies, url)
 
-	sha, _ := prHeadSHA(ctx, pr.Repo, pr.Number)
-	rev = a.reviewer.store.get(pr.key())
-	a.renderReview(w, pr, rev, sha != "" && rev.HeadSHA != sha)
+	sha, _ := github.HeadSHA(ctx, pr.Repo, pr.Number)
+	rev = s.Reviewer.Stored(pr.key())
+	s.renderReview(w, pr, rev, sha != "" && rev.HeadSHA != sha)
 }

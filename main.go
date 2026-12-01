@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log"
@@ -17,17 +18,28 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/watch"
+	"pr-reviewer/internal/web"
 )
+
+// The owl. It also signs posted comments, by URL, so it stays in the repo root.
+//
+//go:embed avatar.svg
+var avatarSVG []byte
 
 func main() {
 	s := parseSettings()
-	opts := Options{
-		Model:           s.model,
+	usage := claude.LoadUsage(filepath.Join(filepath.Dir(s.store), "usage.json"))
+	opts := review.Options{
+		Claude:          &claude.Client{Model: s.model, Usage: usage},
 		Conventions:     s.conventions,
 		ConventionsFile: s.conventionsFile,
 		ClonesRoot:      s.clones,
 		PlainCC:         s.ccStyle == "plain",
-		Usage:           loadUsage(filepath.Join(filepath.Dir(s.store), "usage.json")),
 	}
 	me, org, members := lookupTeam(s.team)
 
@@ -35,40 +47,40 @@ func main() {
 	// their checkout is removed before the app exits.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go cleanStaleCheckouts(os.TempDir(), 20*time.Minute)
-	go opts.Usage.probe(ctx)
+	go review.CleanStaleCheckouts(os.TempDir(), 20*time.Minute)
+	go usage.Probe(ctx)
 
-	rv := &reviewer{opts: opts, store: loadStore(s.store), runs: newRunner()}
+	reviewer := review.NewReviewer(opts, s.store)
 
 	if s.watch > 0 && len(members) > 0 {
-		w := &watcher{
-			every:   s.watch,
-			since:   time.Now().Add(-24 * time.Hour),
-			repo:    s.repo,
-			org:     org,
-			me:      me,
-			members: members,
-			review:  rv.review,
-			known:   rv.known,
+		w := &watch.Watcher{
+			Every:   s.watch,
+			Since:   time.Now().Add(-24 * time.Hour),
+			Repo:    s.repo,
+			Org:     org,
+			Me:      me,
+			Members: members,
+			Review:  reviewer.Review,
+			Known:   reviewer.Known,
 		}
-		go w.run(ctx)
+		go w.Run(ctx)
 		log.Printf("watching for new PRs by %s every %s", s.team, s.watch)
 	}
 
-	a := &app{
-		repo:     s.repo,
-		org:      org,
-		me:       me,
-		limit:    s.limit,
-		members:  members,
-		usage:    opts.Usage,
-		reviewer: rv,
-		lists:    map[string][]PR{},
+	server := &web.Server{
+		Repo:     s.repo,
+		Org:      org,
+		Me:       me,
+		Limit:    s.limit,
+		Members:  members,
+		Usage:    usage,
+		Reviewer: reviewer,
+		Favicon:  avatarSVG,
 	}
-	serve(ctx, s.addr, guard(s.addr, a.routes()), !s.noOpen)
+	serve(ctx, s.addr, server.Handler(s.addr), !s.noOpen)
 
 	log.Print("shutting down, stopping running reviews ...")
-	rv.runs.wait(10 * time.Second)
+	reviewer.Wait(10 * time.Second)
 }
 
 // lookupTeam returns your GitHub login, and the org and members of team
@@ -77,7 +89,7 @@ func lookupTeam(team string) (me, org string, members map[string]bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	me, err := currentUser(ctx)
+	me, err := github.CurrentUser(ctx)
 	if err != nil {
 		log.Print(err)
 	}
@@ -85,7 +97,7 @@ func lookupTeam(team string) (me, org string, members map[string]bool) {
 		return me, "", map[string]bool{}
 	}
 	org, _, _ = strings.Cut(team, "/")
-	members, err = teamMembers(ctx, team)
+	members, err = github.TeamMembers(ctx, team)
 	if err != nil {
 		log.Printf("team tagging disabled: %v", err)
 		return me, org, map[string]bool{}

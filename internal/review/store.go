@@ -1,4 +1,4 @@
-package main
+package review
 
 import (
 	"encoding/json"
@@ -13,7 +13,7 @@ import (
 type store struct {
 	mu      sync.Mutex
 	path    string
-	reviews map[string]*Review // by prKey
+	reviews map[string]*Review // by github.Key
 }
 
 func loadStore(path string) *store {

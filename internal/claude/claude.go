@@ -1,4 +1,6 @@
-package main
+// Package claude runs headless calls to the claude CLI and keeps track of
+// the plan usage it reports.
+package claude
 
 import (
 	"bytes"
@@ -11,24 +13,37 @@ import (
 	"time"
 )
 
-// claude runs one headless Claude call and returns its structured output,
-// which matches schema. With tools, Claude can read the files in dir; without,
-// it sees only the prompt.
-func claude(
-	ctx context.Context, o Options, dir string, tools bool, system, prompt, schema string,
-) (json.RawMessage, error) {
+// Client runs claude calls.
+type Client struct {
+	Model string        // "" = the claude CLI default
+	Usage *UsageTracker // records the plan usage claude reports (nil = off)
+}
+
+// Request is one claude call.
+type Request struct {
+	System string // system prompt
+	Prompt string
+	Schema string // JSON schema of the answer
+
+	Dir       string // working directory
+	ReadFiles bool   // let Claude read the files in Dir; otherwise it sees only the prompt
+}
+
+// Run makes a headless claude call and returns its structured output, which
+// matches req.Schema.
+func (c *Client) Run(ctx context.Context, req Request) (json.RawMessage, error) {
 	// stream-json (needs --verbose) also carries rate_limit_event lines with plan usage.
 	args := []string{
 		"-p",
 		"--output-format", "stream-json", "--verbose",
-		"--json-schema", schema,
+		"--json-schema", req.Schema,
 		"--strict-mcp-config", "--disable-slash-commands",
-		"--system-prompt", system,
+		"--system-prompt", req.System,
 	}
-	if o.Model != "" {
-		args = append(args, "--model", o.Model)
+	if c.Model != "" {
+		args = append(args, "--model", c.Model)
 	}
-	if tools {
+	if req.ReadFiles {
 		args = append(args, "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob")
 	} else {
 		args = append(args, "--tools", "")
@@ -38,14 +53,14 @@ func claude(
 	// On cancel (shutdown, timeout) let claude exit cleanly before it is killed.
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 5 * time.Second
-	cmd.Dir = dir
-	cmd.Stdin = strings.NewReader(prompt)
+	cmd.Dir = req.Dir
+	cmd.Stdin = strings.NewReader(req.Prompt)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 
 	lines := bytes.Split(bytes.TrimSpace(out), []byte("\n"))
-	o.Usage.record(lines)
+	c.Usage.record(lines)
 	res, found := lastResult(lines)
 	switch {
 	case err != nil:
@@ -58,8 +73,8 @@ func claude(
 	return res.StructuredOutput, nil
 }
 
-// claudeResult is the final line of claude's stream-json output.
-type claudeResult struct {
+// result is the final line of claude's stream-json output.
+type result struct {
 	Type             string          `json:"type"`
 	IsError          bool            `json:"is_error"`
 	Result           string          `json:"result"`
@@ -67,14 +82,14 @@ type claudeResult struct {
 }
 
 // lastResult finds the result line in claude's stream-json output.
-func lastResult(lines [][]byte) (claudeResult, bool) {
+func lastResult(lines [][]byte) (result, bool) {
 	for i := len(lines) - 1; i >= 0; i-- {
-		var res claudeResult
+		var res result
 		if json.Unmarshal(lines[i], &res) == nil && res.Type == "result" {
 			return res, true
 		}
 	}
-	return claudeResult{}, false
+	return result{}, false
 }
 
 // truncate shortens s to at most n bytes, marking the cut with "…".

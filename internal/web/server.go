@@ -1,4 +1,6 @@
-package main
+// Package web is the app's UI: Go templates rendered on the server and
+// swapped into the page by htmx.
+package web
 
 import (
 	"bytes"
@@ -16,47 +18,58 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/review"
 )
 
-// The web UI: Go templates rendered on the server, swapped into the page by
-// htmx. This file has the app and its routes; server_list.go the PR list in
-// the sidebar; server_review.go the review pane.
+// This file has the server and its routes; list.go the PR list in the
+// sidebar; review.go the review pane.
 
-//go:embed web
-var webFS embed.FS
+var (
+	//go:embed templates
+	templateFS embed.FS
+	//go:embed static
+	staticFS embed.FS
 
-//go:embed avatar.svg
-var avatarSVG []byte
+	templates = template.Must(template.New("").Funcs(templateFuncs).ParseFS(templateFS, "templates/*.html"))
+)
 
-var templates = template.Must(template.New("").Funcs(templateFuncs).ParseFS(webFS, "web/*.html"))
-
-type app struct {
-	repo     string // list PRs from this repo only ("" = where your review is requested)
-	org      string // the team's org, for searches
-	me       string // your GitHub login
-	limit    int    // how many PRs to list
-	members  map[string]bool
-	usage    *usageTracker
-	reviewer *reviewer
+// Server is the web app.
+type Server struct {
+	Repo     string // list PRs from this repo only ("" = where your review is requested)
+	Org      string // the team's org, for searches
+	Me       string // your GitHub login
+	Limit    int    // how many PRs to list
+	Members  map[string]bool
+	Usage    *claude.UsageTracker
+	Reviewer *review.Reviewer
+	Favicon  []byte // SVG
 
 	mu    sync.Mutex
-	lists map[string][]PR // PR lists by GitHub search query ("" = the default list)
+	lists map[string][]github.PR // PR lists by GitHub search query ("" = the default list)
 }
 
-func (a *app) routes() *http.ServeMux {
-	static, _ := fs.Sub(webFS, "web")
+// Handler serves the app on addr, refusing requests from other websites.
+func (s *Server) Handler(addr string) http.Handler {
+	return guard(addr, s.routes())
+}
+
+func (s *Server) routes() *http.ServeMux {
+	static, _ := fs.Sub(staticFS, "static")
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
-	mux.HandleFunc("GET /favicon.svg", handleFavicon)
-	mux.HandleFunc("GET /usage", a.handleUsage)
+	mux.HandleFunc("GET /favicon.svg", s.handleFavicon)
+	mux.HandleFunc("GET /usage", s.handleUsage)
 
-	mux.HandleFunc("GET /{$}", a.handleIndex)
-	mux.HandleFunc("GET /prs", a.handlePRs)
+	mux.HandleFunc("GET /{$}", s.handleIndex)
+	mux.HandleFunc("GET /prs", s.handlePRs)
 
-	mux.HandleFunc("GET /pr/{owner}/{name}/{n}", a.handlePR)
-	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/review", a.handleReview)
-	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/comment/{i}", a.handleComment)
-	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/submit", a.handleSubmit)
+	mux.HandleFunc("GET /pr/{owner}/{name}/{n}", s.handlePR)
+	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/review", s.handleReview)
+	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/comment/{i}", s.handleComment)
+	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/submit", s.handleSubmit)
 	return mux
 }
 
@@ -105,10 +118,9 @@ func render(w http.ResponseWriter, name string, data any) {
 
 var templateFuncs = template.FuncMap{
 	"ago":        ago,
-	"key":        func(pr PR) string { return prKey(pr.Repo, pr.Number) },
-	"verdict":    verdictText,
-	"labelColor": func(label string) string { return or(labelColors[label], defaultLabelColor) },
-	"location": func(c Comment) string {
+	"verdict":    review.VerdictText,
+	"labelColor": review.LabelColor,
+	"location": func(c review.Comment) string {
 		if c.File == "" {
 			return "general"
 		}
@@ -157,13 +169,13 @@ func ago(t time.Time) string {
 	return "just now"
 }
 
-func handleFavicon(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleFavicon(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/svg+xml")
-	w.Write(avatarSVG)
+	w.Write(s.Favicon)
 }
 
-func (a *app) handleUsage(w http.ResponseWriter, r *http.Request) {
-	render(w, "usage", newUsageView(a.usage.get(), time.Now()))
+func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request) {
+	render(w, "usage", newUsageView(s.Usage.Get(), time.Now()))
 }
 
 // usageView is the plan usage bar in the sidebar. Usage is only known after a
@@ -181,7 +193,7 @@ type usageWindowView struct {
 	Left  int
 }
 
-func newUsageView(u Usage, now time.Time) usageView {
+func newUsageView(u claude.Usage, now time.Time) usageView {
 	names := map[string]string{"five_hour": "5h", "seven_day": "week"}
 	v := usageView{Known: len(u.Windows) > 0}
 	for _, key := range slices.Sorted(maps.Keys(u.Windows)) {

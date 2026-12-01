@@ -1,12 +1,14 @@
-package main
+package review
 
 import (
 	"testing"
+
+	"pr-reviewer/internal/github"
 )
 
 func TestIsFrontend(t *testing.T) {
-	pr := func(paths ...string) *PRDetails {
-		d := &PRDetails{}
+	pr := func(paths ...string) *github.PRDetails {
+		d := &github.PRDetails{}
 		for _, p := range paths {
 			d.Files = append(d.Files, struct {
 				Path string `json:"path"`

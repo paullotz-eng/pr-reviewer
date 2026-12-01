@@ -1,4 +1,4 @@
-package main
+package review
 
 import (
 	"regexp"
@@ -15,7 +15,7 @@ var (
 func TestRenderCommentMatchesPullpo(t *testing.T) {
 	c := Comment{Label: "issue", Decoration: "non-blocking", Topics: []string{"security"}, Subject: "`user` can be null", Discussion: "Return 404."}
 
-	got := renderComment(c, false)
+	got := RenderComment(c, false)
 	want := "[![issue(non-blocking)](https://img.shields.io/badge/issue-non--blocking-9CA3AF?labelColor=EF4444)](https://pullpo.io/cc?l=issue&d=non-blocking) \n`user` can be null\n\nReturn 404."
 	if got != want {
 		t.Errorf("badge:\n got %q\nwant %q", got, want)
@@ -24,7 +24,7 @@ func TestRenderCommentMatchesPullpo(t *testing.T) {
 		t.Errorf("extension would not recognise badge prefix: %v", m)
 	}
 
-	got = renderComment(c, true)
+	got = RenderComment(c, true)
 	if got != "issue(non-blocking): `user` can be null\n\nReturn 404." {
 		t.Errorf("plain: %q", got)
 	}
@@ -34,8 +34,5 @@ func TestRenderCommentMatchesPullpo(t *testing.T) {
 
 	if got := badge("todo", ""); got != "[![todo](https://img.shields.io/badge/todo-E879F9)](https://pullpo.io/cc?l=todo) " {
 		t.Errorf("badge without decoration: %q", got)
-	}
-	if got := locate("a.go", 3, "issue(blocking): x"); !pullpoPlain.MatchString(got) {
-		t.Errorf("location must not precede the prefix: %q", got)
 	}
 }

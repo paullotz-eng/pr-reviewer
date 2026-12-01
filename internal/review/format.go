@@ -1,4 +1,4 @@
-package main
+package review
 
 import (
 	"fmt"
@@ -33,13 +33,21 @@ var (
 // defaultLabelColor is used for labels the extension doesn't know.
 const defaultLabelColor = "6B7280"
 
-// renderComment formats a comment the way the extension does:
+// LabelColor is the badge colour of a label, as a hex code without "#".
+func LabelColor(label string) string {
+	if color, ok := labelColors[label]; ok {
+		return color
+	}
+	return defaultLabelColor
+}
+
+// RenderComment formats a comment the way the extension does:
 //
 //	badge: [![issue(blocking)](https://img.shields.io/badge/...)](https://pullpo.io/cc?l=issue&d=blocking) \nsubject
 //	plain: issue(blocking): subject
 //
 // followed by a blank line and the discussion.
-func renderComment(c Comment, plain bool) string {
+func RenderComment(c Comment, plain bool) string {
 	var body string
 	if plain {
 		prefix := c.Label
@@ -64,10 +72,7 @@ func badge(label, decoration string) string {
 		s = strings.ReplaceAll(s, "_", "__")
 		return url.PathEscape(s)
 	}
-	color := labelColors[label]
-	if color == "" {
-		color = defaultLabelColor
-	}
+	color := LabelColor(label)
 
 	alt := label
 	img := fmt.Sprintf("https://img.shields.io/badge/%s-%s", escape(label), color)

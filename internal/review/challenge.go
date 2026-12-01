@@ -1,10 +1,12 @@
-package main
+package review
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
+
+	"pr-reviewer/internal/claude"
 )
 
 // The challenger is a second, fresh Claude pass that tries to refute the
@@ -65,7 +67,7 @@ type challengeResult struct {
 
 // challenge runs a fresh pass that tries to refute the serious findings, then
 // applies its results to r.
-func challenge(ctx context.Context, o Options, dir string, tools bool, prPrompt string, r *Review) error {
+func challenge(ctx context.Context, o Options, ws workspace, prPrompt string, r *Review) error {
 	var findings []finding
 	for i, c := range r.Comments {
 		if needsChallenge(c) {
@@ -86,12 +88,17 @@ func challenge(ctx context.Context, o Options, dir string, tools bool, prPrompt 
 	}
 
 	system := challengeSystem
-	if tools {
+	if ws.tools {
 		system += challengeCodebase
 	}
 	list, _ := json.MarshalIndent(findings, "", "  ")
-	prompt := prPrompt + "\n\nFindings to check:\n" + string(list)
-	out, err := claude(ctx, o, dir, tools, system, prompt, challengeSchema)
+	out, err := o.Claude.Run(ctx, claude.Request{
+		System:    system,
+		Prompt:    prPrompt + "\n\nFindings to check:\n" + string(list),
+		Schema:    challengeSchema,
+		Dir:       ws.dir,
+		ReadFiles: ws.tools,
+	})
 	if err != nil {
 		return err
 	}

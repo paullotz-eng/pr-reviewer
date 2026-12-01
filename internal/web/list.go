@@ -1,4 +1,4 @@
-package main
+package web
 
 import (
 	"context"
@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"pr-reviewer/internal/github"
 )
 
 // The sidebar: the page itself, and the PR list with its filters.
@@ -24,6 +26,17 @@ var dateOptions = []struct {
 	{7, "7", "Last 7 days"},
 	{30, "30", "Last 30 days"},
 	{90, "90", "Last 90 days"},
+}
+
+// listItem is a PR as shown in the list.
+type listItem struct {
+	github.PR
+	Team bool // author is in your team
+	Mine bool // author is you
+
+	// Review status: Status is the text, StatusKind picks the colour. Empty when not reviewed.
+	Status     string
+	StatusKind string
 }
 
 // listFilter is what the sidebar form asks for.
@@ -63,7 +76,7 @@ func (f listFilter) prefs() string {
 }
 
 // apply returns the matching PRs, sorted, without changing prs.
-func (f listFilter) apply(prs []PR, now time.Time) []PR {
+func (f listFilter) apply(prs []listItem, now time.Time) []listItem {
 	var terms []string
 	if f.Q != f.Searched { // else GitHub already matched it
 		terms = strings.Fields(strings.ToLower(f.Q))
@@ -72,7 +85,7 @@ func (f listFilter) apply(prs []PR, now time.Time) []PR {
 		return days == 0 || now.Sub(t) <= time.Duration(days)*24*time.Hour
 	}
 
-	var matches []PR
+	var matches []listItem
 	for _, pr := range prs {
 		if f.TeamOnly && !pr.Team && !pr.Mine {
 			continue
@@ -86,13 +99,13 @@ func (f listFilter) apply(prs []PR, now time.Time) []PR {
 		}
 	}
 
-	sortTime := func(pr PR) time.Time {
+	sortTime := func(pr listItem) time.Time {
 		if f.Sort == "created" {
 			return pr.CreatedAt
 		}
 		return pr.UpdatedAt
 	}
-	slices.SortStableFunc(matches, func(a, b PR) int { return sortTime(b).Compare(sortTime(a)) })
+	slices.SortStableFunc(matches, func(a, b listItem) int { return sortTime(b).Compare(sortTime(a)) })
 	return matches
 }
 
@@ -105,7 +118,7 @@ func containsAll(s string, terms []string) bool {
 	return true
 }
 
-func (a *app) handleIndex(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	var saved url.Values
 	if c, err := r.Cookie("prefs"); err == nil {
 		saved, _ = url.ParseQuery(c.Value)
@@ -113,11 +126,11 @@ func (a *app) handleIndex(w http.ResponseWriter, r *http.Request) {
 	render(w, "index.html", map[string]any{
 		"Filter": parseFilter(saved),
 		"Dates":  dateOptions,
-		"Usage":  newUsageView(a.usage.get(), time.Now()),
+		"Usage":  newUsageView(s.Usage.Get(), time.Now()),
 	})
 }
 
-func (a *app) handlePRs(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handlePRs(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	f := parseFilter(query)
 	http.SetCookie(w, &http.Cookie{
@@ -128,21 +141,19 @@ func (a *app) handlePRs(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 
-	prs, err := a.list(r.Context(), f.Searched, query.Get("refresh") != "")
+	prs, err := s.list(r.Context(), f.Searched, query.Get("refresh") != "")
 	if err != nil {
 		render(w, "error", err.Error())
 		return
 	}
-	for i := range prs {
-		pr := &prs[i]
-		pr.Mine = pr.Author == a.me
-		pr.Team = a.members[pr.Author]
-		key := prKey(pr.Repo, pr.Number)
-		pr.Status, pr.StatusKind = reviewStatus(a.reviewer.store.get(key), a.reviewer.runs.isRunning(key))
+	items := make([]listItem, len(prs))
+	for i, pr := range prs {
+		items[i] = listItem{PR: pr, Mine: pr.Author == s.Me, Team: s.Members[pr.Author]}
+		items[i].Status, items[i].StatusKind = s.Reviewer.Status(pr.Key())
 	}
 	render(w, "prs", map[string]any{
-		"PRs":   f.apply(prs, time.Now()),
-		"Total": len(prs),
+		"PRs":   f.apply(items, time.Now()),
+		"Total": len(items),
 		"Sort":  f.Sort,
 		"Open":  f.Open,
 	})
@@ -151,15 +162,15 @@ func (a *app) handlePRs(w http.ResponseWriter, r *http.Request) {
 // list returns a copy of the PRs for a GitHub search, from the cache unless
 // refresh is set. Filtering and sorting happen on the copy, so typing in the
 // filter box doesn't call GitHub. If a refresh fails, the cached list is kept.
-func (a *app) list(ctx context.Context, query string, refresh bool) ([]PR, error) {
-	a.mu.Lock()
-	prs, cached := a.lists[query]
-	a.mu.Unlock()
+func (s *Server) list(ctx context.Context, query string, refresh bool) ([]github.PR, error) {
+	s.mu.Lock()
+	prs, cached := s.lists[query]
+	s.mu.Unlock()
 	if cached && !refresh {
 		return slices.Clone(prs), nil
 	}
 
-	fresh, err := a.fetch(ctx, query)
+	fresh, err := s.fetch(ctx, query)
 	switch {
 	case err != nil && !cached:
 		return nil, err
@@ -167,54 +178,28 @@ func (a *app) list(ctx context.Context, query string, refresh bool) ([]PR, error
 		log.Printf("refreshing PRs: %v", err)
 		return slices.Clone(prs), nil
 	}
-	a.mu.Lock()
-	a.lists[query] = fresh
-	a.mu.Unlock()
+	s.mu.Lock()
+	if s.lists == nil {
+		s.lists = map[string][]github.PR{}
+	}
+	s.lists[query] = fresh
+	s.mu.Unlock()
 	return slices.Clone(fresh), nil
 }
 
 // fetch loads the PRs for a GitHub search from GitHub.
-func (a *app) fetch(ctx context.Context, query string) ([]PR, error) {
+func (s *Server) fetch(ctx context.Context, query string) ([]github.PR, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	prs, err := listPRs(ctx, a.repo, a.org, query, a.limit)
-	if err != nil || query != "" || len(a.members) == 0 {
+	prs, err := github.ListPRs(ctx, s.Repo, s.Org, query, s.Limit)
+	if err != nil || query != "" || len(s.Members) == 0 {
 		return prs, err
 	}
 	// Team PRs rarely request your review directly (they ask a team, or
 	// you already reviewed), so add them to the default list.
-	team, err := teamPRs(ctx, a.repo, a.org, a.members)
+	team, err := github.TeamPRs(ctx, s.Repo, s.Org, s.Members)
 	if err != nil {
 		return nil, err
 	}
-	return mergePRs(prs, team), nil
-}
-
-// reviewStatus summarises a PR's review for the list.
-func reviewStatus(rev *Review, running bool) (text, kind string) {
-	switch {
-	case running:
-		return "reviewing…", "running"
-	case rev == nil:
-		return "", ""
-	case slices.ContainsFunc(rev.Comments, func(c Comment) bool { return c.PostedURL != "" }):
-		return "✓ posted", "posted"
-	}
-
-	blocking := 0
-	for _, c := range rev.Comments {
-		if c.Decoration == "blocking" {
-			blocking++
-		}
-	}
-	switch n := len(rev.Comments); {
-	case blocking > 0:
-		return fmt.Sprintf("%d blocking", blocking), "blocking"
-	case n == 0:
-		return "looks good", "clean"
-	case n == 1:
-		return "1 comment", "comments"
-	default:
-		return fmt.Sprintf("%d comments", n), "comments"
-	}
+	return github.MergePRs(prs, team), nil
 }

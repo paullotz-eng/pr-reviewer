@@ -1,4 +1,7 @@
-package main
+// Package review has Claude review a pull request: it builds the prompt,
+// runs the review and a second pass that challenges serious findings, and
+// formats the comments the way the team's Conventional Comments extension does.
+package review
 
 import (
 	"context"
@@ -8,6 +11,9 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/github"
 )
 
 // Comment is one finding of a review, in Conventional Comments form.
@@ -51,12 +57,11 @@ type Review struct {
 
 // Options configure how reviews are run.
 type Options struct {
-	Model           string
-	Conventions     string        // path of the conventions doc inside the PR's repo ("" = off)
-	ConventionsFile string        // local fallback for it
-	PlainCC         bool          // plain "issue(blocking): subject" instead of badges
-	ClonesRoot      string        // directory holding local clones, for codebase access
-	Usage           *usageTracker // records plan usage reported by claude (nil = off)
+	Claude          *claude.Client
+	Conventions     string // path of the conventions doc inside the PR's repo ("" = off)
+	ConventionsFile string // local fallback for it
+	PlainCC         bool   // plain "issue(blocking): subject" instead of badges
+	ClonesRoot      string // directory holding local clones, for codebase access
 }
 
 // systemPrompt is the reviewer's instructions; edit prompt.md and rebuild.
@@ -112,17 +117,17 @@ const reviewSchema = `{
 // maxDiff caps the diff sent to Claude, in bytes.
 const maxDiff = 400_000
 
-// runReview has Claude review a PR. With a local clone of the repo, Claude
+// Run has Claude review a PR. With a local clone of the repo, Claude
 // can also read the codebase; serious findings then get a second, fresh pass
 // that tries to refute them.
-func runReview(ctx context.Context, o Options, repo string, n int) (*Review, error) {
-	pr, err := prDetails(ctx, repo, n)
+func Run(ctx context.Context, o Options, repo string, n int) (*Review, error) {
+	pr, err := github.Details(ctx, repo, n)
 	if err != nil {
 		return nil, err
 	}
 	system, conventions := reviewSystemPrompt(ctx, o, repo, pr)
 
-	raw, err := prDiff(ctx, repo, n)
+	raw, err := github.Diff(ctx, repo, n)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +148,13 @@ func runReview(ctx context.Context, o Options, repo string, n int) (*Review, err
 		scope += fmt.Sprintf(", %d linked issue(s)", k)
 	}
 
-	out, err := claude(ctx, o, ws.dir, ws.tools, system, prompt, reviewSchema)
+	out, err := o.Claude.Run(ctx, claude.Request{
+		System:    system,
+		Prompt:    prompt,
+		Schema:    reviewSchema,
+		Dir:       ws.dir,
+		ReadFiles: ws.tools,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -151,18 +162,18 @@ func runReview(ctx context.Context, o Options, repo string, n int) (*Review, err
 	if err := json.Unmarshal(out, &r); err != nil {
 		return nil, fmt.Errorf("parse review: %v", err)
 	}
-	if err := challenge(ctx, o, ws.dir, ws.tools, prompt, r); err != nil {
+	if err := challenge(ctx, o, ws, prompt, r); err != nil {
 		r.Challenge = "challenger failed, findings unchecked: " + truncate(err.Error(), 200)
 	}
 
 	r.HeadSHA, r.Conventions, r.Context, r.Skipped = pr.HeadRefOid, conventions, scope, skipped
 	for i := range r.Comments {
 		c := &r.Comments[i]
-		c.Body = renderComment(*c, o.PlainCC)
+		c.Body = RenderComment(*c, o.PlainCC)
 		c.Inline = inDiff[c.File][c.Line]
 	}
 	for i := range r.Rejected {
-		r.Rejected[i].Body = renderComment(r.Rejected[i], o.PlainCC)
+		r.Rejected[i].Body = RenderComment(r.Rejected[i], o.PlainCC)
 	}
 	sortComments(r.Comments)
 	return r, nil
@@ -171,7 +182,7 @@ func runReview(ctx context.Context, o Options, repo string, n int) (*Review, err
 // reviewSystemPrompt returns the reviewer's instructions for this PR: the
 // team's frontend conventions are added when the PR touches frontend code.
 // conventions tells the user whether that happened.
-func reviewSystemPrompt(ctx context.Context, o Options, repo string, pr *PRDetails) (system, conventions string) {
+func reviewSystemPrompt(ctx context.Context, o Options, repo string, pr *github.PRDetails) (system, conventions string) {
 	if o.Conventions == "" || !isFrontend(pr) {
 		return systemPrompt, ""
 	}
@@ -184,16 +195,16 @@ func reviewSystemPrompt(ctx context.Context, o Options, repo string, pr *PRDetai
 
 // reviewPrompt describes the PR to the reviewer: its description, the issues
 // it closes, what was already said about it, and the annotated diff.
-func reviewPrompt(ctx context.Context, repo string, n int, pr *PRDetails, skipped []string, diff string) string {
+func reviewPrompt(ctx context.Context, repo string, n int, pr *github.PRDetails, skipped []string, diff string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Review PR %s#%d by @%s: %q\n", repo, n, pr.Author.Login, pr.Title)
 	fmt.Fprintf(&b, "Base: %s <- Head: %s\n\n", pr.BaseRefName, pr.HeadRefName)
 	fmt.Fprintf(&b, "Description:\n%s\n\n", pr.Body)
 
-	if issues := linkedIssues(ctx, pr); issues != "" {
+	if issues := github.LinkedIssues(ctx, pr); issues != "" {
 		fmt.Fprintf(&b, "Linked issues this PR closes. Check the PR against their acceptance criteria:\n%s", issues)
 	}
-	discussion, err := prDiscussion(ctx, repo, n)
+	discussion, err := github.Discussion(ctx, repo, n)
 	if err != nil {
 		discussion = "(could not load: " + err.Error() + ")"
 	}
@@ -208,7 +219,7 @@ func reviewPrompt(ctx context.Context, repo string, n int, pr *PRDetails, skippe
 }
 
 // isFrontend reports whether a PR touches React code.
-func isFrontend(pr *PRDetails) bool {
+func isFrontend(pr *github.PRDetails) bool {
 	for _, f := range pr.Files {
 		name := f.Path[strings.LastIndex(f.Path, "/")+1:]
 		isComponent := strings.HasSuffix(name, ".tsx") || strings.HasSuffix(name, ".jsx")
@@ -223,7 +234,7 @@ func isFrontend(pr *PRDetails) bool {
 // loadConventions reads the conventions doc from the PR's repo at the base
 // branch, falling back to a local copy.
 func loadConventions(ctx context.Context, o Options, repo, ref string) (string, error) {
-	doc, err := repoFile(ctx, repo, ref, o.Conventions)
+	doc, err := github.RepoFile(ctx, repo, ref, o.Conventions)
 	if err == nil || o.ConventionsFile == "" {
 		return doc, err
 	}
@@ -243,8 +254,8 @@ func sortComments(comments []Comment) {
 	})
 }
 
-// verdictText is a verdict as people read it.
-func verdictText(verdict string) string {
+// VerdictText is a verdict as people read it.
+func VerdictText(verdict string) string {
 	switch verdict {
 	case "request_changes":
 		return "request changes"
@@ -252,4 +263,17 @@ func verdictText(verdict string) string {
 		return "reviewed"
 	}
 	return verdict
+}
+
+// GitHub returns the comment as it is posted.
+func (c Comment) GitHub() github.Comment {
+	return github.Comment{File: c.File, Line: c.Line, Body: c.Body, Inline: c.Inline}
+}
+
+// truncate shortens s to at most n bytes, marking the cut with "…".
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n] + "…"
+	}
+	return s
 }

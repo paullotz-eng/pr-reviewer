@@ -1,0 +1,88 @@
+// Package github talks to GitHub through the gh CLI, so it uses your gh login.
+package github
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// PR is an open pull request.
+type PR struct {
+	Repo      string // owner/name
+	Number    int
+	Title     string
+	Author    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	URL       string
+	IsDraft   bool
+}
+
+// Key identifies the PR in maps and the review store.
+func (pr PR) Key() string { return Key(pr.Repo, pr.Number) }
+
+// Key identifies a PR in maps and the review store: "owner/name#12".
+func Key(repo string, n int) string { return repo + "#" + strconv.Itoa(n) }
+
+// URL is a PR's page on GitHub.
+func URL(repo string, n int) string { return fmt.Sprintf("https://github.com/%s/pull/%d", repo, n) }
+
+// gh runs the gh CLI and returns its output. stdin may be nil.
+func gh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "gh", args...)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		command := strings.Join(args[:min(2, len(args))], " ")
+		return nil, fmt.Errorf("gh %s: %v: %s", command, err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
+}
+
+// CurrentUser returns your GitHub login.
+func CurrentUser(ctx context.Context) (string, error) {
+	out, err := gh(ctx, nil, "api", "user", "-q", ".login")
+	return strings.TrimSpace(string(out)), err
+}
+
+// TeamMembers returns the logins of an "org/team-slug" GitHub team.
+func TeamMembers(ctx context.Context, team string) (map[string]bool, error) {
+	org, slug, ok := strings.Cut(team, "/")
+	if !ok {
+		return nil, fmt.Errorf("team must be org/slug, got %q", team)
+	}
+	out, err := gh(ctx, nil, "api", "--paginate",
+		fmt.Sprintf("orgs/%s/teams/%s/members", org, slug), "-q", ".[].login")
+	if err != nil {
+		return nil, err
+	}
+	members := map[string]bool{}
+	for _, login := range strings.Fields(string(out)) {
+		members[login] = true
+	}
+	return members, nil
+}
+
+// RepoFile returns a file's raw content from a repo at a ref.
+func RepoFile(ctx context.Context, repo, ref, path string) (string, error) {
+	out, err := gh(ctx, nil, "api", "-H", "Accept: application/vnd.github.raw",
+		fmt.Sprintf("repos/%s/contents/%s?ref=%s", repo, path, ref))
+	return string(out), err
+}
+
+// truncate shortens s to at most n bytes, marking the cut with "…".
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n] + "…"
+	}
+	return s
+}
