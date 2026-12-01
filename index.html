@@ -102,6 +102,22 @@
         <option value="created">Newest</option>
       </select>
     </div>
+    <div class="row">
+      <label>Created <select id="createdWithin" title="Only PRs created within">
+        <option value="">any time</option>
+        <option value="1">last 24h</option>
+        <option value="7">last 7 days</option>
+        <option value="30">last 30 days</option>
+        <option value="90">last 90 days</option>
+      </select></label>
+      <label>Updated <select id="updatedWithin" title="Only PRs updated within">
+        <option value="">any time</option>
+        <option value="1">last 24h</option>
+        <option value="7">last 7 days</option>
+        <option value="30">last 30 days</option>
+        <option value="90">last 90 days</option>
+      </select></label>
+    </div>
   </div>
   <div id="prs"><p class="empty" style="padding:16px">Loading…</p></div>
 </aside>
@@ -143,8 +159,12 @@ function renderPRs() {
   const terms = q === searched ? [] : q.toLowerCase().split(/\s+/).filter(Boolean); // server already matched it
   const teamOnly = $('#teamOnly').checked;
   const sortKey = $('#sort').value === 'created' ? 'createdAt' : 'updatedAt';
+  const days = (sel) => +$(sel).value;
+  const within = (iso, d) => !d || Date.now() - new Date(iso) <= d * 86400e3;
+  const createdDays = days('#createdWithin'), updatedDays = days('#updatedWithin');
   const prs = allPRs.filter(pr => {
     if (teamOnly && !pr.team && !pr.mine) return false;
+    if (!within(pr.createdAt, createdDays) || !within(pr.updatedAt, updatedDays)) return false;
     const hay = `${pr.title} ${pr.author} ${pr.repo} #${pr.number}`.toLowerCase();
     return terms.every(t => hay.includes(t));
   }).sort((a, b) => new Date(b[sortKey]) - new Date(a[sortKey]));
@@ -343,6 +363,11 @@ $('#q').onkeydown = (e) => { if (e.key === 'Enter') loadPRs($('#q').value.trim()
 $('#teamOnly').onchange = renderPRs;
 $('#sort').value = localStorage.getItem('sort') || 'updated';
 $('#sort').onchange = () => { localStorage.setItem('sort', $('#sort').value); renderPRs(); };
+for (const id of ['createdWithin', 'updatedWithin']) {
+  const sel = $('#' + id);
+  sel.value = localStorage.getItem(id) || '';
+  sel.onchange = () => { localStorage.setItem(id, sel.value); renderPRs(); };
+}
 loadPRs(); loadUsage();
 // The startup probe takes a few seconds; check again until it has landed.
 const firstUsage = setInterval(async () => { await loadUsage(); if ($('#usage .bar')) clearInterval(firstUsage); }, 3000);
