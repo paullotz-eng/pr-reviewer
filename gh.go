@@ -13,22 +13,32 @@ import (
 	"time"
 )
 
+// All GitHub access goes through the gh CLI, so it uses your gh login.
+
+// PR is an open pull request, as shown in the list.
 type PR struct {
-	Repo      string    `json:"repo"`
-	Number    int       `json:"number"`
-	Title     string    `json:"title"`
-	Author    string    `json:"author"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
-	URL       string    `json:"url"`
-	IsDraft   bool      `json:"isDraft"`
-	Team      bool      `json:"team"` // author is in your team
-	Mine      bool      `json:"mine"` // author is you
+	Repo      string // owner/name
+	Number    int
+	Title     string
+	Author    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	URL       string
+	IsDraft   bool
+
+	Team bool // author is in your team
+	Mine bool // author is you
+
 	// Review status for the list: Status is the text, StatusKind picks the colour
 	// (running, blocking, comments, clean, posted). Empty when not reviewed.
-	Status     string `json:"status,omitempty"`
-	StatusKind string `json:"statusKind,omitempty"`
+	Status     string
+	StatusKind string
 }
+
+// prKey identifies a PR in maps and the review store: "owner/name#12".
+func prKey(repo string, n int) string { return repo + "#" + strconv.Itoa(n) }
+
+// PRDetails is what a review needs to know about a PR.
 
 type PRDetails struct {
 	Title       string `json:"title"`
@@ -47,6 +57,7 @@ type PRDetails struct {
 	} `json:"closingIssuesReferences"`
 }
 
+// gh runs the gh CLI and returns its output. stdin may be nil.
 func gh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
 	if stdin != nil {
@@ -56,7 +67,8 @@ func gh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("gh %s: %v: %s", strings.Join(args[:min(2, len(args))], " "), err, strings.TrimSpace(stderr.String()))
+		command := strings.Join(args[:min(2, len(args))], " ")
+		return nil, fmt.Errorf("gh %s: %v: %s", command, err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
 }
@@ -64,8 +76,12 @@ func gh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 // listPRs returns open PRs, newest first. Without a query: the repo's PRs, or PRs
 // where your review is requested. With a query: a GitHub search within the repo or org.
 func listPRs(ctx context.Context, repo, org, query string, limit int) ([]PR, error) {
-	args := []string{"search", "prs", "--state=open", "--sort=created", "--order=desc",
-		"--limit", strconv.Itoa(limit), "--json", "number,title,author,createdAt,updatedAt,url,isDraft,repository"}
+	args := []string{
+		"search", "prs",
+		"--state=open", "--sort=created", "--order=desc",
+		"--limit", strconv.Itoa(limit),
+		"--json", "number,title,author,createdAt,updatedAt,url,isDraft,repository",
+	}
 	switch {
 	case repo != "":
 		args = append(args, "--repo", repo)
@@ -96,7 +112,16 @@ func listPRs(ctx context.Context, repo, org, query string, limit int) ([]PR, err
 	}
 	prs := make([]PR, len(raw))
 	for i, r := range raw {
-		prs[i] = PR{Repo: r.Repository.NameWithOwner, Number: r.Number, Title: r.Title, Author: r.Author.Login, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, URL: r.URL, IsDraft: r.IsDraft}
+		prs[i] = PR{
+			Repo:      r.Repository.NameWithOwner,
+			Number:    r.Number,
+			Title:     r.Title,
+			Author:    r.Author.Login,
+			CreatedAt: r.CreatedAt,
+			UpdatedAt: r.UpdatedAt,
+			URL:       r.URL,
+			IsDraft:   r.IsDraft,
+		}
 	}
 	return prs, nil
 }
@@ -106,6 +131,7 @@ func listPRs(ctx context.Context, repo, org, query string, limit int) ([]PR, err
 // which `gh search prs` does not support. Queries are capped at 256 characters,
 // so large teams are split over several searches.
 func teamPRs(ctx context.Context, repo, org string, members map[string]bool) ([]PR, error) {
+	const maxQuery = 256
 	base := "is:pr is:open draft:false org:" + org
 	if repo != "" {
 		base = "is:pr is:open draft:false repo:" + repo
@@ -114,7 +140,7 @@ func teamPRs(ctx context.Context, repo, org string, members map[string]bool) ([]
 	var prs []PR
 	for len(logins) > 0 {
 		q := base
-		for len(logins) > 0 && len(q)+len(" author:")+len(logins[0]) <= 256 {
+		for len(logins) > 0 && len(q)+len(" author:")+len(logins[0]) <= maxQuery {
 			q += " author:" + logins[0]
 			logins = logins[1:]
 		}
@@ -122,7 +148,8 @@ func teamPRs(ctx context.Context, repo, org string, members map[string]bool) ([]
 			logins = logins[1:]
 			continue
 		}
-		out, err := gh(ctx, nil, "api", "-X", "GET", "search/issues", "-f", "q="+q, "-f", "sort=created", "-f", "order=desc", "-f", "per_page=100")
+		out, err := gh(ctx, nil, "api", "-X", "GET", "search/issues",
+			"-f", "q="+q, "-f", "sort=created", "-f", "order=desc", "-f", "per_page=100")
 		if err != nil {
 			return nil, err
 		}
@@ -142,8 +169,17 @@ func teamPRs(ctx context.Context, repo, org string, members map[string]bool) ([]
 			return nil, err
 		}
 		for _, it := range res.Items {
-			_, name, _ := strings.Cut(it.RepositoryURL, "/repos/")
-			prs = append(prs, PR{Repo: name, Number: it.Number, Title: it.Title, Author: it.User.Login, CreatedAt: it.CreatedAt, UpdatedAt: it.UpdatedAt, URL: it.HTMLURL, IsDraft: it.Draft})
+			_, repo, _ := strings.Cut(it.RepositoryURL, "/repos/")
+			prs = append(prs, PR{
+				Repo:      repo,
+				Number:    it.Number,
+				Title:     it.Title,
+				Author:    it.User.Login,
+				CreatedAt: it.CreatedAt,
+				UpdatedAt: it.UpdatedAt,
+				URL:       it.HTMLURL,
+				IsDraft:   it.Draft,
+			})
 		}
 	}
 	return prs, nil
@@ -171,17 +207,19 @@ func teamMembers(ctx context.Context, team string) (map[string]bool, error) {
 	if !ok {
 		return nil, fmt.Errorf("team must be org/slug, got %q", team)
 	}
-	out, err := gh(ctx, nil, "api", "--paginate", fmt.Sprintf("orgs/%s/teams/%s/members", org, slug), "-q", ".[].login")
+	out, err := gh(ctx, nil, "api", "--paginate",
+		fmt.Sprintf("orgs/%s/teams/%s/members", org, slug), "-q", ".[].login")
 	if err != nil {
 		return nil, err
 	}
 	members := map[string]bool{}
-	for _, l := range strings.Fields(string(out)) {
-		members[l] = true
+	for _, login := range strings.Fields(string(out)) {
+		members[login] = true
 	}
 	return members, nil
 }
 
+// currentUser returns your GitHub login.
 func currentUser(ctx context.Context) (string, error) {
 	out, err := gh(ctx, nil, "api", "user", "-q", ".login")
 	return strings.TrimSpace(string(out)), err
@@ -194,6 +232,7 @@ func repoFile(ctx context.Context, repo, ref, path string) (string, error) {
 	return string(out), err
 }
 
+// prDetails returns what a review needs to know about a PR.
 func prDetails(ctx context.Context, repo string, n int) (*PRDetails, error) {
 	out, err := gh(ctx, nil, "pr", "view", strconv.Itoa(n), "-R", repo,
 		"--json", "title,body,author,baseRefName,headRefName,headRefOid,files,closingIssuesReferences")
@@ -208,8 +247,9 @@ func prDetails(ctx context.Context, repo string, n int) (*PRDetails, error) {
 // reviewer can check the PR against their acceptance criteria.
 func linkedIssues(ctx context.Context, d *PRDetails) string {
 	var b strings.Builder
+	const maxIssues = 3
 	for i, ref := range d.ClosingIssuesReferences {
-		if i == 3 {
+		if i == maxIssues {
 			break
 		}
 		out, err := gh(ctx, nil, "issue", "view", ref.URL, "--json", "title,body")
@@ -217,20 +257,24 @@ func linkedIssues(ctx context.Context, d *PRDetails) string {
 			fmt.Fprintf(&b, "- %s (could not load)\n", ref.URL)
 			continue
 		}
-		var is struct{ Title, Body string }
-		json.Unmarshal(out, &is)
-		fmt.Fprintf(&b, "### %s\n%s\n\n%s\n\n", is.Title, ref.URL, truncate(strings.TrimSpace(is.Body), 4000))
+		var issue struct{ Title, Body string }
+		json.Unmarshal(out, &issue)
+		body := truncate(strings.TrimSpace(issue.Body), 4000)
+		fmt.Fprintf(&b, "### %s\n%s\n\n%s\n\n", issue.Title, ref.URL, body)
 	}
 	return b.String()
 }
 
+// prDiff returns a PR's unified diff.
 func prDiff(ctx context.Context, repo string, n int) (string, error) {
 	out, err := gh(ctx, nil, "pr", "diff", strconv.Itoa(n), "-R", repo)
 	return string(out), err
 }
 
+// prHeadSHA returns the commit a PR currently points at.
 func prHeadSHA(ctx context.Context, repo string, n int) (string, error) {
-	out, err := gh(ctx, nil, "pr", "view", strconv.Itoa(n), "-R", repo, "--json", "headRefOid", "-q", ".headRefOid")
+	out, err := gh(ctx, nil, "pr", "view", strconv.Itoa(n), "-R", repo,
+		"--json", "headRefOid", "-q", ".headRefOid")
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -243,7 +287,8 @@ func prDiscussion(ctx context.Context, repo string, n int) (string, error) {
 		if body == "" || b.Len() > 15_000 {
 			return
 		}
-		fmt.Fprintf(&b, "- @%s%s: %s\n", who, where, truncate(strings.ReplaceAll(body, "\n", " "), 400))
+		oneLine := strings.ReplaceAll(body, "\n", " ")
+		fmt.Fprintf(&b, "- @%s%s: %s\n", who, where, truncate(oneLine, 400))
 	}
 
 	out, err := gh(ctx, nil, "pr", "view", strconv.Itoa(n), "-R", repo, "--json", "comments,reviews")
@@ -290,6 +335,7 @@ func prDiscussion(ctx context.Context, repo string, n int) (string, error) {
 	return b.String(), nil
 }
 
+// htmlURL reads the html_url of a GitHub API response.
 func htmlURL(out []byte) string {
 	var res struct {
 		HTMLURL string `json:"html_url"`
@@ -310,7 +356,9 @@ func locate(file string, line int, body string) string {
 // signature closes what this tool posts to GitHub, so readers can tell where it
 // came from: each single comment, or once per review (on its body, not on every
 // inline comment). Added at posting time, so it never shows up in the editor.
-const signature = `<sub><a href="https://github.com/paullotz-eng/pr-reviewer"><img src="https://raw.githubusercontent.com/paullotz-eng/pr-reviewer/main/avatar.svg" width="16" height="16" align="absmiddle" alt="pr-reviewer"></a></sub>`
+const signature = `<sub><a href="https://github.com/paullotz-eng/pr-reviewer">` +
+	`<img src="https://raw.githubusercontent.com/paullotz-eng/pr-reviewer/main/avatar.svg" ` +
+	`width="16" height="16" align="absmiddle" alt="pr-reviewer"></a></sub>`
 
 func sign(body string) string { return body + "\n\n" + signature }
 
@@ -319,20 +367,29 @@ func sign(body string) string { return body + "\n\n" + signature }
 func postComment(ctx context.Context, repo string, n int, commitID string, c Comment) (string, error) {
 	if c.Inline && commitID != "" {
 		payload, _ := json.Marshal(map[string]any{
-			"body": sign(c.Body), "commit_id": commitID, "path": c.File, "line": c.Line, "side": "RIGHT",
+			"body":      sign(c.Body),
+			"commit_id": commitID,
+			"path":      c.File,
+			"line":      c.Line,
+			"side":      "RIGHT",
 		})
-		out, err := gh(ctx, payload, "api", "-X", "POST", fmt.Sprintf("repos/%s/pulls/%d/comments", repo, n), "--input", "-")
+		out, err := gh(ctx, payload, "api", "-X", "POST",
+			fmt.Sprintf("repos/%s/pulls/%d/comments", repo, n), "--input", "-")
 		if err == nil {
 			return htmlURL(out), nil
 		}
 	}
-	out, err := gh(ctx, []byte(sign(locate(c.File, c.Line, c.Body))), "pr", "comment", strconv.Itoa(n), "-R", repo, "--body-file", "-")
+	body := sign(locate(c.File, c.Line, c.Body))
+	out, err := gh(ctx, []byte(body), "pr", "comment", strconv.Itoa(n), "-R", repo, "--body-file", "-")
 	return strings.TrimSpace(string(out)), err
 }
 
 // submitReview posts one GitHub review with all comments: inline ones on their
-// lines, the rest appended to the review body. event is APPROVE, COMMENT or REQUEST_CHANGES.
-func submitReview(ctx context.Context, repo string, n int, commitID, event, body string, comments []Comment) (string, error) {
+// lines, the rest appended to the review body. event is APPROVE, COMMENT or
+// REQUEST_CHANGES.
+func submitReview(
+	ctx context.Context, repo string, n int, commitID, event, body string, comments []Comment,
+) (string, error) {
 	type inlineComment struct {
 		Path string `json:"path"`
 		Line int    `json:"line"`
@@ -346,15 +403,19 @@ func submitReview(ctx context.Context, repo string, n int, commitID, event, body
 	}
 	for _, c := range comments {
 		if c.Inline {
-			inline = append(inline, inlineComment{c.File, c.Line, "RIGHT", c.Body})
+			inline = append(inline, inlineComment{Path: c.File, Line: c.Line, Side: "RIGHT", Body: c.Body})
 		} else {
 			parts = append(parts, locate(c.File, c.Line, c.Body))
 		}
 	}
 	payload, _ := json.Marshal(map[string]any{
-		"commit_id": commitID, "event": event, "body": sign(strings.Join(parts, "\n\n---\n\n")), "comments": inline,
+		"commit_id": commitID,
+		"event":     event,
+		"body":      sign(strings.Join(parts, "\n\n---\n\n")),
+		"comments":  inline,
 	})
-	out, err := gh(ctx, payload, "api", "-X", "POST", fmt.Sprintf("repos/%s/pulls/%d/reviews", repo, n), "--input", "-")
+	out, err := gh(ctx, payload, "api", "-X", "POST",
+		fmt.Sprintf("repos/%s/pulls/%d/reviews", repo, n), "--input", "-")
 	if err != nil {
 		return "", err
 	}

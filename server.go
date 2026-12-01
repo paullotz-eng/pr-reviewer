@@ -1,0 +1,205 @@
+package main
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log"
+	"maps"
+	"math"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// The web UI: Go templates rendered on the server, swapped into the page by
+// htmx. This file has the app and its routes; server_list.go the PR list in
+// the sidebar; server_review.go the review pane.
+
+//go:embed web
+var webFS embed.FS
+
+//go:embed avatar.svg
+var avatarSVG []byte
+
+var templates = template.Must(template.New("").Funcs(templateFuncs).ParseFS(webFS, "web/*.html"))
+
+type app struct {
+	repo     string // list PRs from this repo only ("" = where your review is requested)
+	org      string // the team's org, for searches
+	me       string // your GitHub login
+	limit    int    // how many PRs to list
+	members  map[string]bool
+	usage    *usageTracker
+	reviewer *reviewer
+
+	mu    sync.Mutex
+	lists map[string][]PR // PR lists by GitHub search query ("" = the default list)
+}
+
+func (a *app) routes() *http.ServeMux {
+	static, _ := fs.Sub(webFS, "web")
+	mux := http.NewServeMux()
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	mux.HandleFunc("GET /favicon.svg", handleFavicon)
+	mux.HandleFunc("GET /usage", a.handleUsage)
+
+	mux.HandleFunc("GET /{$}", a.handleIndex)
+	mux.HandleFunc("GET /prs", a.handlePRs)
+
+	mux.HandleFunc("GET /pr/{owner}/{name}/{n}", a.handlePR)
+	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/review", a.handleReview)
+	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/comment/{i}", a.handleComment)
+	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/submit", a.handleSubmit)
+	return mux
+}
+
+// guard blocks requests from other websites: DNS rebinding (foreign Host) and
+// cross-site POSTs (foreign Origin, or no HX-Request header: a custom header
+// forces a CORS preflight, which this server never answers, so plain HTML forms
+// on other sites can't post here).
+func guard(addr string, h http.Handler) http.Handler {
+	_, port, _ := net.SplitHostPort(addr)
+	isLocal := func(hostport string) bool {
+		host, p, err := net.SplitHostPort(hostport)
+		return err == nil && p == port && (host == "127.0.0.1" || host == "localhost" || host == "::1")
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isLocal(r.Host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			origin, err := url.Parse(r.Header.Get("Origin"))
+			if err != nil || origin.Scheme != "http" || !isLocal(origin.Host) {
+				http.Error(w, "forbidden origin", http.StatusForbidden)
+				return
+			}
+			if r.Header.Get("HX-Request") != "true" {
+				http.Error(w, "missing HX-Request header", http.StatusForbidden)
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// render writes a template. It renders to a buffer first, so a template error
+// doesn't leave half a page.
+func render(w http.ResponseWriter, name string, data any) {
+	var buf bytes.Buffer
+	if err := templates.ExecuteTemplate(&buf, name, data); err != nil {
+		log.Printf("render %s: %v", name, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(buf.Bytes())
+}
+
+var templateFuncs = template.FuncMap{
+	"ago":        ago,
+	"key":        func(pr PR) string { return prKey(pr.Repo, pr.Number) },
+	"verdict":    verdictText,
+	"labelColor": func(label string) string { return or(labelColors[label], defaultLabelColor) },
+	"location": func(c Comment) string {
+		if c.File == "" {
+			return "general"
+		}
+		return fmt.Sprintf("%s:%d", c.File, c.Line)
+	},
+	// A challenge reads "outcome: reason".
+	"challengeOutcome": func(s string) string { outcome, _, _ := strings.Cut(s, ": "); return outcome },
+	"challengeReason":  func(s string) string { _, reason, _ := strings.Cut(s, ": "); return reason },
+	"plural": func(n int, word string) string {
+		if n == 1 {
+			return "1 " + word
+		}
+		return fmt.Sprintf("%d %ss", n, word)
+	},
+	"events": func() []option {
+		return []option{
+			{"COMMENT", "Comment"},
+			{"APPROVE", "Approve"},
+			{"REQUEST_CHANGES", "Request changes"},
+		}
+	},
+}
+
+// option is a choice in a <select>.
+type option struct{ Value, Label string }
+
+// or returns s, or fallback if s is empty.
+func or(s, fallback string) string {
+	if s == "" {
+		return fallback
+	}
+	return s
+}
+
+// ago says how long ago t was, like "5m ago".
+func ago(t time.Time) string {
+	d := time.Since(t)
+	switch {
+	case d >= 24*time.Hour:
+		return fmt.Sprintf("%dd ago", d/(24*time.Hour))
+	case d >= time.Hour:
+		return fmt.Sprintf("%dh ago", d/time.Hour)
+	case d >= time.Minute:
+		return fmt.Sprintf("%dm ago", d/time.Minute)
+	}
+	return "just now"
+}
+
+func handleFavicon(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Write(avatarSVG)
+}
+
+func (a *app) handleUsage(w http.ResponseWriter, r *http.Request) {
+	render(w, "usage", newUsageView(a.usage.get(), time.Now()))
+}
+
+// usageView is the plan usage bar in the sidebar. Usage is only known after a
+// claude call, so it can lag behind.
+type usageView struct {
+	Known   bool
+	Windows []usageWindowView
+}
+
+type usageWindowView struct {
+	Name  string // "5h" or "week"
+	Title string // tooltip
+	Level string // "", "warn" or "crit", for the bar colour
+	Pct   int    // used
+	Left  int
+}
+
+func newUsageView(u Usage, now time.Time) usageView {
+	names := map[string]string{"five_hour": "5h", "seven_day": "week"}
+	v := usageView{Known: len(u.Windows) > 0}
+	for _, key := range slices.Sorted(maps.Keys(u.Windows)) {
+		w := u.Windows[key]
+		wv := usageWindowView{Name: or(names[key], key), Title: "window has reset since last check"}
+		if w.ResetsAt > now.Unix() {
+			wv.Pct = int(math.Round(w.Utilization * 100))
+			resets := time.Unix(w.ResetsAt, 0).Format("Mon 15:04")
+			wv.Title = fmt.Sprintf("%d%% used, resets %s", wv.Pct, resets)
+		}
+		wv.Left = 100 - wv.Pct
+		switch {
+		case wv.Pct >= 90:
+			wv.Level = "crit"
+		case wv.Pct >= 70:
+			wv.Level = "warn"
+		}
+		v.Windows = append(v.Windows, wv)
+	}
+	return v
+}

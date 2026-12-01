@@ -1,54 +1,82 @@
-// The little client-side state htmx doesn't cover: which PR is open, the Enter
-// search, and the edit toggle. Everything else is rendered by the Go server.
+// The little client-side behaviour htmx doesn't cover: the Enter search,
+// which PR is open, the edit toggle and the comment count. Everything else is
+// rendered by the Go server.
 
-// reloadList refetches the PR list from GitHub: a search for q, or the default list.
-function reloadList(q) {
-  const f = document.getElementById('filters');
-  f.elements.q.value = f.elements.searched.value = q;
-  const msg = document.createElement('p');
-  msg.className = 'empty'; msg.style.padding = '16px';
-  msg.textContent = q ? `Searching GitHub for "${q}"…` : 'Loading…';
-  document.getElementById('prs').replaceChildren(msg);
+const filters = () => document.getElementById('filters').elements;
+
+// --- PR list ---
+
+// reloadList refetches the PR list from GitHub: a search for query, or the
+// default list when query is empty.
+function reloadList(query) {
+  filters().q.value = query;
+  filters().searched.value = query;
+
+  const message = document.createElement('p');
+  message.className = 'empty padded';
+  message.textContent = query ? `Searching GitHub for "${query}"…` : 'Loading…';
+  document.getElementById('prs').replaceChildren(message);
+
   htmx.trigger('#reload', 'reload');
 }
 
-// Highlight the clicked PR, and tell the server so it stays highlighted after a list refresh.
-document.addEventListener('click', (e) => {
-  const pr = e.target.closest('.pr');
+// Highlight the clicked PR, and tell the server, so it stays highlighted after
+// the list is rendered again.
+document.addEventListener('click', (event) => {
+  const pr = event.target.closest('.pr');
   if (!pr) return;
-  document.querySelectorAll('.pr.active').forEach(el => el.classList.remove('active'));
+
+  document.querySelectorAll('.pr.active').forEach((el) => el.classList.remove('active'));
   pr.classList.add('active');
-  document.getElementById('filters').elements.open.value = pr.dataset.key;
+  filters().open.value = pr.dataset.key;
 });
 
-function toggleEdit(btn) {
-  const card = btn.closest('.comment');
-  const ta = card.querySelector('textarea.edit'), view = card.querySelector('.view');
-  const editing = ta.hidden;
-  ta.hidden = !editing; view.hidden = editing;
-  btn.textContent = editing ? 'Done' : 'Edit';
-  if (editing) { ta.focus(); return; }
-  if (card.hasAttribute('data-edited')) { // show the exact text that will be posted
+// --- Review comments ---
+
+// toggleEdit switches a comment card between its preview and the textarea.
+function toggleEdit(button) {
+  const card = button.closest('.comment');
+  const textarea = card.querySelector('textarea.edit');
+  const view = card.querySelector('.view');
+
+  const startEditing = textarea.hidden;
+  textarea.hidden = !startEditing;
+  view.hidden = startEditing;
+  button.textContent = startEditing ? 'Done' : 'Edit';
+
+  if (startEditing) {
+    textarea.focus();
+  } else if (card.hasAttribute('data-edited')) {
+    // Show the exact text that will be posted.
     const body = document.createElement('div');
-    body.className = 'body'; body.textContent = ta.value;
+    body.className = 'body';
+    body.textContent = textarea.value;
     view.replaceChildren(body);
   }
 }
 
-function markEdited(ta) {
-  const card = ta.closest('.comment');
+// markEdited flags a card as edited the first time its text changes.
+function markEdited(textarea) {
+  const card = textarea.closest('.comment');
   if (card.hasAttribute('data-edited')) return;
+
   card.setAttribute('data-edited', '');
   const status = card.querySelector('.status');
-  if (!status.textContent) status.innerHTML = '<span class="edited">edited</span>';
+  if (!status.textContent) {
+    status.innerHTML = '<span class="edited">edited</span>';
+  }
 }
 
-// Keep "Submit review with N comments" in step with the ticked boxes.
+// updateCount keeps "Submit review with N comments" in step with the ticked boxes.
 function updateCount() {
   const form = document.querySelector('form#review');
   if (!form) return;
+
   const n = form.querySelectorAll('[name=pick]:checked').length;
   form.querySelector('.count').textContent = `${n} comment${n === 1 ? '' : 's'}`;
 }
-document.addEventListener('change', (e) => { if (e.target.name === 'pick') updateCount(); });
+
+document.addEventListener('change', (event) => {
+  if (event.target.name === 'pick') updateCount();
+});
 document.addEventListener('htmx:afterSettle', updateCount);

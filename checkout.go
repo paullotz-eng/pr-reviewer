@@ -13,6 +13,30 @@ import (
 	"time"
 )
 
+// workspace is the directory Claude runs in: a checkout of the PR head when
+// there is a local clone of the repo, so it can read the codebase, or else an
+// empty temp dir, where it sees only the diff.
+type workspace struct {
+	dir   string
+	tools bool   // Claude may read the files in dir
+	scope string // what the reviewer can see, for the user
+	close func() // removes the checkout again
+}
+
+func openWorkspace(ctx context.Context, clonesRoot, repo string, n int, sha string) workspace {
+	ws := workspace{dir: os.TempDir(), scope: "diff only: no local clone found", close: func() {}}
+	clone := findClone(clonesRoot, repo)
+	if clone == "" {
+		return ws
+	}
+	dir, cleanup, err := checkout(ctx, clone, n, sha)
+	if err != nil {
+		ws.scope = "diff only: checkout failed: " + truncate(err.Error(), 200)
+		return ws
+	}
+	return workspace{dir: dir, tools: true, scope: "diff + codebase", close: cleanup}
+}
+
 var (
 	clonesMu sync.Mutex
 	clones   = map[string]string{} // repo -> local clone dir ("" = none)
@@ -28,10 +52,10 @@ func findClone(root, repo string) string {
 	clones[repo] = ""
 	entries, _ := os.ReadDir(root)
 	for _, e := range entries {
-		dir := filepath.Join(root, e.Name())
 		if !e.IsDir() {
 			continue
 		}
+		dir := filepath.Join(root, e.Name())
 		out, err := exec.Command("git", "-C", dir, "remote", "get-url", "origin").Output()
 		if err == nil && remoteMatches(strings.TrimSpace(string(out)), repo) {
 			clones[repo] = dir
@@ -50,7 +74,8 @@ func remoteMatches(url, repo string) bool {
 
 // git runs git in dir with hooks disabled, so checkouts don't trigger husky & co.
 func git(ctx context.Context, dir string, args ...string) error {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir, "-c", "core.hooksPath=/dev/null"}, args...)...)
+	noHooks := []string{"-C", dir, "-c", "core.hooksPath=/dev/null"}
+	cmd := exec.CommandContext(ctx, "git", append(noHooks, args...)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

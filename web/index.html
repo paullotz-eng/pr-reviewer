@@ -43,7 +43,7 @@
       </select></label>
     </div>
   </form>
-  <div id="prs"><p class="empty" style="padding:16px">Loading…</p></div>
+  <div id="prs"><p class="empty padded">Loading…</p></div>
   {{/* Enter, Refresh and the minute poll refetch from GitHub; the form above only re-filters. */}}
   <div id="reload" hidden hx-get="/prs" hx-vals='{"refresh": "1"}' hx-include="#filters" hx-target="#prs" hx-sync="#filters:replace"
        hx-trigger="reload, every 60s [document.visibilityState === 'visible' && !document.querySelector('#filters [name=searched]').value]"></div>

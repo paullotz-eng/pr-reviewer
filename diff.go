@@ -8,8 +8,14 @@ import (
 )
 
 // generatedRe matches lockfiles and generated files that only waste review tokens.
-var generatedRe = regexp.MustCompile(`(^|/)(yarn\.lock|package-lock\.json|pnpm-lock\.yaml|go\.sum|Cargo\.lock|composer\.lock|Gemfile\.lock|poetry\.lock)$` +
-	`|\.snap$|\.min\.(js|css)$|\.generated\.|(^|/)(__generated__|generated|dist|vendor)/`)
+var generatedRe = regexp.MustCompile(strings.Join([]string{
+	`(^|/)(yarn\.lock|package-lock\.json|pnpm-lock\.yaml|go\.sum)$`,
+	`(^|/)(Cargo\.lock|composer\.lock|Gemfile\.lock|poetry\.lock)$`,
+	`\.snap$`,
+	`\.min\.(js|css)$`,
+	`\.generated\.`,
+	`(^|/)(__generated__|generated|dist|vendor)/`,
+}, "|"))
 
 var diffHeaderRe = regexp.MustCompile(`^diff --git a/.* b/(.*)$`)
 
