@@ -35,6 +35,8 @@ Never suggest removing input validation at trust boundaries, error handling that
 
 Skip anything a linter or formatter catches, personal style preferences, and restating what the code does.
 
+Skip missing translations when a translation service fills them in (for example a `crowdin.yml` in the repo): never ask for translation keys or translated strings to be added.
+
 ## Comment format
 
 Conventional Comments (https://conventionalcomments.org):
