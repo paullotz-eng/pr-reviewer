@@ -2,6 +2,8 @@ package uitest
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -31,5 +33,21 @@ func TestStartRefusesOtherRepos(t *testing.T) {
 	var off *Tester
 	if off.Supports("acme/shop") {
 		t.Error("a nil tester supports nothing")
+	}
+}
+
+func TestKeepScreenshots(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "page-1.png"), []byte("png"), 0o600)
+	res := &Result{Output: dir, Checks: []Check{{Screenshots: []string{
+		filepath.Join(dir, "page-1.png"), // as the tool reports it
+		"/elsewhere/page-2.png",          // not in the output dir
+	}}}}
+	keepScreenshots(res)
+	if got := res.Checks[0].Screenshots; len(got) != 1 || got[0] != "page-1.png" {
+		t.Errorf("got %v, want [page-1.png]", got)
+	}
+	if res.Screenshot("page-1.png") == "" || res.Screenshot("../uitests.json") != "" {
+		t.Error("Screenshot should only resolve the report's own files")
 	}
 }

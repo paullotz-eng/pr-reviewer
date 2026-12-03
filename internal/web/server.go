@@ -75,6 +75,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /pr/{owner}/{name}/{n}/uitest", s.handleUITest)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/uitest", s.handleUITestStart)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/uitest/stop", s.handleUITestStop)
+	mux.HandleFunc("GET /pr/{owner}/{name}/{n}/uitest/shot/{file}", s.handleUITestShot)
 	return mux
 }
 

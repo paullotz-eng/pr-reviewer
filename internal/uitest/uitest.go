@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,9 @@ type Check struct {
 	Observed string `json:"observed"`
 	Result   string `json:"result"` // pass | fail | not_run
 	Details  string `json:"details"`
+
+	// Screenshots of what the PR changed: file names in Result.Output.
+	Screenshots []string `json:"screenshots"`
 }
 
 // Result is the report of one UI test run.
@@ -44,6 +48,17 @@ type Result struct {
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished"`
 	Output   string    `json:"output"` // where screenshots go
+}
+
+// Screenshot returns the path of one of the report's screenshots, or "" if
+// name isn't one.
+func (r *Result) Screenshot(name string) string {
+	for _, c := range r.Checks {
+		if slices.Contains(c.Screenshots, name) {
+			return filepath.Join(r.Output, filepath.Base(name))
+		}
+	}
+	return ""
 }
 
 // Options configure the tester.
@@ -208,6 +223,7 @@ func (t *Tester) run(ctx context.Context, repo string, n int, sha string) {
 
 // test has Claude run the test; it fills in res.
 func (t *Tester) test(ctx context.Context, repo string, n int, res *Result) error {
+	os.RemoveAll(res.Output) // the last run's screenshots
 	if err := os.MkdirAll(res.Output, 0o700); err != nil {
 		return err
 	}
@@ -246,7 +262,26 @@ func (t *Tester) test(ctx context.Context, repo string, n int, res *Result) erro
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(out, res)
+	if err := json.Unmarshal(out, res); err != nil {
+		return err
+	}
+	keepScreenshots(res)
+	return nil
+}
+
+// keepScreenshots turns the screenshot paths Claude reported into file names
+// in res.Output, dropping any that aren't there.
+func keepScreenshots(res *Result) {
+	for i := range res.Checks {
+		var kept []string
+		for _, path := range res.Checks[i].Screenshots {
+			name := filepath.Base(path)
+			if fi, err := os.Stat(filepath.Join(res.Output, name)); err == nil && fi.Mode().IsRegular() {
+				kept = append(kept, name)
+			}
+		}
+		res.Checks[i].Screenshots = kept
+	}
 }
 
 func (t *Tester) prompt(ctx context.Context, repo string, n int, pr *github.PRDetails, notes string) string {
@@ -317,13 +352,14 @@ const schema = `{
     "summary": {"type": "string"},
     "checks": {"type": "array", "items": {
       "type": "object",
-      "required": ["check", "expected", "observed", "result", "details"],
+      "required": ["check", "expected", "observed", "result", "details", "screenshots"],
       "properties": {
         "check": {"type": "string"},
         "expected": {"type": "string"},
         "observed": {"type": "string"},
         "result": {"type": "string", "enum": ["pass", "fail", "not_run"]},
-        "details": {"type": "string"}
+        "details": {"type": "string"},
+        "screenshots": {"type": "array", "items": {"type": "string"}}
       }
     }},
     "testSteps": {"type": "array", "items": {"type": "string"}},

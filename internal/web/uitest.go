@@ -67,6 +67,24 @@ func (s *Server) handleUITest(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleUITestShot serves a screenshot of a PR's last UI test.
+func (s *Server) handleUITestShot(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.uiTestRef(w, r)
+	if !ok {
+		return
+	}
+	res, _, _ := s.UITest.Get(pr.key())
+	path := ""
+	if res != nil {
+		path = res.Screenshot(r.PathValue("file"))
+	}
+	if path == "" {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeFile(w, r, path)
+}
+
 func (s *Server) handleUITestStart(w http.ResponseWriter, r *http.Request) {
 	pr, ok := s.uiTestRef(w, r)
 	if !ok {

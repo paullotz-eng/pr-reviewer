@@ -76,7 +76,8 @@ ui-test-notes = /path/to/ui-test-notes.md
   into checks, and runs them in a Playwright browser window you can watch
   (`npx @playwright/mcp`, so Node must be on your PATH). It restores any data
   it changes and switches off emails. You get a check/expected/observed
-  table, steps to repeat the test by hand, and what was cleaned up. One test
+  table with a screenshot of what the PR changed for each check (click to
+  enlarge), steps to repeat the test by hand, and what was cleaned up. One test
   runs at a time and can be stopped; the last report per PR is kept, and
   screenshots go next to it. `-ui-test-notes` points at a file that tells
   Claude how to log in and which venue or seed data to use. The tester's

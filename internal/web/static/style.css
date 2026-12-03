@@ -725,3 +725,22 @@ details.rejected .comment {
   font-size: 12px;
   white-space: pre-wrap;
 }
+
+.uitest .shots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.uitest .shots img {
+  display: block;
+  max-width: 320px;
+  max-height: 200px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.uitest .shots a:hover img {
+  border-color: var(--accent);
+}

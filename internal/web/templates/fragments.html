@@ -149,7 +149,17 @@
       <tbody>
       {{- range .}}
         <tr>
-          <td>{{.Check}}{{with .Details}}<div class="details">{{.}}</div>{{end}}</td>
+          <td>
+            {{- .Check}}
+            {{- with .Details}}<div class="details">{{.}}</div>{{end}}
+            {{- with .Screenshots}}
+            <div class="shots">
+              {{- range .}}
+              <a href="{{$.Base}}/uitest/shot/{{.}}" target="_blank"><img src="{{$.Base}}/uitest/shot/{{.}}" alt="screenshot {{.}}" loading="lazy"></a>
+              {{- end}}
+            </div>
+            {{- end}}
+          </td>
           <td>{{.Expected}}</td>
           <td>{{.Observed}}</td>
           <td><span class="result {{.Result}}">{{if eq .Result "not_run"}}not run{{else}}{{.Result}}{{end}}</span></td>
@@ -171,7 +181,7 @@
     <h4>Observations</h4>
     <p class="details">{{.}}</p>
     {{- end}}
-    <p class="meta">Screenshots: {{.Output}}</p>
+    <p class="meta">Screenshots are in {{.Output}}</p>
   </details>
   {{- end}}
 </section>
