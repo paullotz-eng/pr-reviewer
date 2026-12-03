@@ -79,6 +79,10 @@
   {{- if not .PR.CreatedAt.IsZero}} · {{ago .PR.CreatedAt}}{{end}}
 </div>
 
+{{- if .UITest}}
+<div id="uitest" hx-get="{{.Base}}/uitest" hx-trigger="load" hx-swap="outerHTML"></div>
+{{- end}}
+
 <div id="review"
      hx-post="{{.Base}}/review"
      hx-trigger="load"
@@ -89,6 +93,88 @@
     Claude is reviewing this PR… (this can take a minute or two)
   </p>
 </div>
+{{- end}}
+
+
+{{/*
+  The UI test section: a button that has Claude test the PR in a browser on the
+  local stack. While the test runs, it polls for the report.
+*/}}
+{{define "uitest" -}}
+<section id="uitest" class="uitest"
+         {{- if .Running}} hx-get="{{.Base}}/uitest" hx-trigger="every 5s" hx-swap="outerHTML"{{end}}>
+  <div class="row">
+    <strong>UI test</strong>
+    {{- if .Running}}
+    <span class="spinner"></span>
+    <span>Claude is testing this PR in a browser on <a href="{{.URL}}" target="_blank">the local stack</a>… this can take 10 to 30 minutes.</span>
+    <button type="button" hx-post="{{.Base}}/uitest/stop" hx-target="#uitest" hx-swap="outerHTML">Stop</button>
+    {{- else}}
+    <button type="button" class="primary" hx-post="{{.Base}}/uitest" hx-target="#uitest" hx-swap="outerHTML"
+            hx-disabled-elt="this"{{if .Busy}} disabled title="{{.Busy}} is being tested"{{end}}>
+      {{- if .Result}}Test again{{else}}Test on local stack{{end -}}
+    </button>
+    <span class="hint">
+      {{- if .Busy}}{{.Busy}} is being tested.
+      {{- else}}Check out the PR in {{.Dir}} first; Claude drives a Playwright browser on {{.URL}}.{{end -}}
+    </span>
+    {{- end}}
+  </div>
+
+  {{- with .Error}}
+  <p class="error">{{.}}</p>
+  {{- end}}
+
+  {{- with .Result}}
+  <details{{if not $.Running}} open{{end}}>
+    <summary>
+      {{- if .Error}}<span class="result fail">failed</span>
+      {{- else}}
+      {{- with index $.Counts "pass"}}<span class="result pass">{{.}} passed</span>{{end}}
+      {{- with index $.Counts "fail"}}<span class="result fail">{{.}} failed</span>{{end}}
+      {{- with index $.Counts "not_run"}}<span class="result not_run">{{.}} not run</span>{{end}}
+      {{- end}}
+      <span class="meta">commit {{short .HeadSHA}} · {{ago .Finished}}</span>
+    </summary>
+    {{- with .Error}}
+    <p class="error">{{.}}</p>
+    {{- end}}
+    {{- with .Summary}}
+    <p class="summary-text">{{.}}</p>
+    {{- end}}
+
+    {{- with .Checks}}
+    <table>
+      <thead><tr><th>Check</th><th>Expected</th><th>Observed</th><th>Result</th></tr></thead>
+      <tbody>
+      {{- range .}}
+        <tr>
+          <td>{{.Check}}{{with .Details}}<div class="details">{{.}}</div>{{end}}</td>
+          <td>{{.Expected}}</td>
+          <td>{{.Observed}}</td>
+          <td><span class="result {{.Result}}">{{if eq .Result "not_run"}}not run{{else}}{{.Result}}{{end}}</span></td>
+        </tr>
+      {{- end}}
+      </tbody>
+    </table>
+    {{- end}}
+
+    {{- with .TestSteps}}
+    <h4>Test steps</h4>
+    <ol>{{range .}}<li>{{.}}</li>{{end}}</ol>
+    {{- end}}
+    {{- with .Cleanup}}
+    <h4>Cleanup</h4>
+    <p class="details">{{.}}</p>
+    {{- end}}
+    {{- with .Observations}}
+    <h4>Observations</h4>
+    <p class="details">{{.}}</p>
+    {{- end}}
+    <p class="meta">Screenshots: {{.Output}}</p>
+  </details>
+  {{- end}}
+</section>
 {{- end}}
 
 

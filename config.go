@@ -26,6 +26,9 @@ type settings struct {
 	noOpen          bool
 	ccStyle         string
 	watch           time.Duration
+	uiTestURL       string
+	uiTestDir       string
+	uiTestNotes     string
 }
 
 func parseSettings() settings {
@@ -57,6 +60,12 @@ func parseSettings() settings {
 		`comment prefix like the Pullpo Conventional Comments extension: "badge" (its default) or "plain"`)
 	flag.DurationVar(&s.watch, "watch", 10*time.Minute,
 		"how often to check for new PRs by -team members and review them automatically (0 disables)")
+	flag.StringVar(&s.uiTestURL, "ui-test-url", "",
+		"URL of your local stack; with -ui-test-dir, adds a button that has Claude test a PR there with Playwright")
+	flag.StringVar(&s.uiTestDir, "ui-test-dir", "",
+		"checkout the local stack runs from; only PRs of its repo can be tested, once checked out there")
+	flag.StringVar(&s.uiTestNotes, "ui-test-notes", "",
+		"file describing the local stack for the UI tester: login, venue, seed data")
 
 	if err := loadConfig(flag.CommandLine, configPath()); err != nil {
 		log.Fatal(err)

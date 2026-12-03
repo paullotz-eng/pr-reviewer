@@ -108,9 +108,10 @@ func (s *Server) handlePR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	render(w, "pr", map[string]any{
-		"PR":    s.cachedPR(pr),
-		"Base":  pr.path(),
-		"Force": r.URL.Query().Get("force") != "",
+		"PR":     s.cachedPR(pr),
+		"Base":   pr.path(),
+		"Force":  r.URL.Query().Get("force") != "",
+		"UITest": s.UITest.Supports(pr.Repo),
 	})
 }
 

@@ -30,6 +30,9 @@ team = acme/web-team
 repo = acme/shop
 conventions = docs/frontend-conventions.md
 conventions-file = /path/to/local/frontend-conventions.md
+ui-test-url = https://app.example.local
+ui-test-dir = /path/to/checkout/running/the/stack
+ui-test-notes = /path/to/ui-test-notes.md
 ```
 
 - **Search:** typing filters the list (title, author, repo, number). Enter runs a
@@ -64,6 +67,20 @@ conventions-file = /path/to/local/frontend-conventions.md
 
 - **Overview:** each review starts with a short summary of what the PR changes
   and why, above the verdict. It is for you only and is not posted.
+
+- **UI test:** with `-ui-test-url` and `-ui-test-dir`, PRs of the repo in
+  `-ui-test-dir` get a **Test on local stack** button. Check the PR out there
+  first (`gh pr checkout N`) and let the stack rebuild: the app refuses to start
+  when the checkout doesn't contain the PR head, or the URL doesn't answer.
+  Claude then turns the PR and the acceptance criteria of its linked issues
+  into checks, and runs them in a Playwright browser window you can watch
+  (`npx @playwright/mcp`, so Node must be on your PATH). It restores any data
+  it changes and switches off emails. You get a check/expected/observed
+  table, steps to repeat the test by hand, and what was cleaned up. One test
+  runs at a time and can be stopped; the last report per PR is kept, and
+  screenshots go next to it. `-ui-test-notes` points at a file that tells
+  Claude how to log in and which venue or seed data to use. The tester's
+  instructions are in `internal/uitest/prompt.md`.
 
 - **Plan usage:** the sidebar shows how much of your Claude 5-hour and weekly
   limits is left, as reported by the last `claude` call (hover for the reset
@@ -103,8 +120,9 @@ internal/claude/       running the claude CLI, and the plan usage it reports
 internal/review/       reviewing a PR: prompts, challenger, comment format,
                        checkout of the PR head, stored reviews
 internal/watch/        auto-reviewing new team PRs
+internal/uitest/       testing a PR in a browser on your local stack
 internal/web/          the web UI: handlers, templates/, static/ (CSS, JS, htmx)
 ```
 
-`github` and `claude` don't depend on the rest; `review` builds on them, and
-`watch` and `web` build on `review`.
+`github` and `claude` don't depend on the rest; `review` and `uitest` build
+on them, and `watch` and `web` build on `review`; `web` also uses `uitest`.

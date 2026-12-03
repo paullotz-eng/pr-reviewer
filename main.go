@@ -22,6 +22,7 @@ import (
 	"pr-reviewer/internal/claude"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/uitest"
 	"pr-reviewer/internal/watch"
 	"pr-reviewer/internal/web"
 )
@@ -67,6 +68,20 @@ func main() {
 		log.Printf("watching for new PRs by %s every %s", s.team, s.watch)
 	}
 
+	var tester *uitest.Tester
+	if s.uiTestURL != "" && s.uiTestDir != "" {
+		var err error
+		tester, err = uitest.New(ctx, uitest.Options{
+			Claude: opts.Claude,
+			URL:    s.uiTestURL,
+			Dir:    s.uiTestDir,
+			Notes:  s.uiTestNotes,
+		}, filepath.Join(filepath.Dir(s.store), "uitests.json"))
+		if err != nil {
+			log.Printf("UI tests disabled: %v", err)
+		}
+	}
+
 	server := &web.Server{
 		Repo:     s.repo,
 		Org:      org,
@@ -75,12 +90,14 @@ func main() {
 		Members:  members,
 		Usage:    usage,
 		Reviewer: reviewer,
+		UITest:   tester,
 		Favicon:  avatarSVG,
 	}
 	serve(ctx, s.addr, server.Handler(s.addr), !s.noOpen)
 
-	log.Print("shutting down, stopping running reviews ...")
+	log.Print("shutting down, stopping running reviews and UI tests ...")
 	reviewer.Wait(10 * time.Second)
+	tester.Wait(10 * time.Second)
 }
 
 // lookupTeam returns your GitHub login, and the org and members of team

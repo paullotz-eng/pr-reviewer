@@ -1,0 +1,55 @@
+package web
+
+import (
+	"context"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"pr-reviewer/internal/uitest"
+)
+
+// The UI test section renders a stored report, escaped, and only for the
+// repo the local stack runs.
+func TestUITestSection(t *testing.T) {
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "git@github.com:acme/shop.git"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+
+	store := filepath.Join(t.TempDir(), "uitests.json")
+	report := `{"acme/shop#1": {"summary": "1 of 2 passed", "headSha": "abcdef123456",
+		"checks": [{"check": "<b>x</b>", "expected": "10 €", "observed": "12 €", "result": "fail", "details": "req"},
+		           {"check": "c2", "expected": "e", "observed": "e", "result": "pass", "details": ""}],
+		"testSteps": ["Open Courts"], "cleanup": "restored", "observations": ""}}`
+	os.WriteFile(store, []byte(report), 0o600)
+
+	tester, err := uitest.New(context.Background(), uitest.Options{URL: "https://local.test", Dir: dir}, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{UITest: tester}
+
+	w := httptest.NewRecorder()
+	s.routes().ServeHTTP(w, httptest.NewRequest("GET", "/pr/acme/shop/1/uitest", nil))
+	body := w.Body.String()
+	if w.Code != 200 || strings.Contains(body, "<b>x</b>") {
+		t.Fatalf("code %d, body:\n%s", w.Code, body)
+	}
+	for _, want := range []string{"1 passed", "1 failed", "commit abcdef1", "Test again", "12 €", "Open Courts", "restored"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("section is missing %q:\n%s", want, body)
+		}
+	}
+
+	w = httptest.NewRecorder()
+	s.routes().ServeHTTP(w, httptest.NewRequest("GET", "/pr/acme/other/1/uitest", nil))
+	if w.Code != 400 {
+		t.Errorf("other repo: got %d, want 400", w.Code)
+	}
+}

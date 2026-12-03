@@ -27,6 +27,10 @@ type Request struct {
 
 	Dir       string // working directory
 	ReadFiles bool   // let Claude read the files in Dir; otherwise it sees only the prompt
+
+	AddDirs    []string // more directories Claude may read (with ReadFiles)
+	MCPConfig  string   // JSON config of MCP servers to start ("" = none)
+	AllowTools []string // more tools Claude may use, e.g. "mcp__playwright" for all of a server's tools
 }
 
 // Run makes a headless claude call and returns its structured output, which
@@ -43,10 +47,21 @@ func (c *Client) Run(ctx context.Context, req Request) (json.RawMessage, error) 
 	if c.Model != "" {
 		args = append(args, "--model", c.Model)
 	}
+	if req.MCPConfig != "" {
+		args = append(args, "--mcp-config", req.MCPConfig)
+	}
+	for _, dir := range req.AddDirs {
+		args = append(args, "--add-dir", dir)
+	}
+	allowed := req.AllowTools
 	if req.ReadFiles {
-		args = append(args, "--tools", "Read,Grep,Glob", "--allowedTools", "Read,Grep,Glob")
+		args = append(args, "--tools", "Read,Grep,Glob")
+		allowed = append([]string{"Read", "Grep", "Glob"}, allowed...)
 	} else {
 		args = append(args, "--tools", "")
+	}
+	if len(allowed) > 0 {
+		args = append(args, "--allowedTools", strings.Join(allowed, ","))
 	}
 
 	cmd := exec.CommandContext(ctx, "claude", args...)

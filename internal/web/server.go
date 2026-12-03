@@ -22,10 +22,11 @@ import (
 	"pr-reviewer/internal/claude"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/uitest"
 )
 
 // This file has the server and its routes; list.go the PR list in the
-// sidebar; review.go the review pane.
+// sidebar; review.go the review pane; uitest.go the UI test section.
 
 var (
 	//go:embed templates
@@ -45,7 +46,8 @@ type Server struct {
 	Members  map[string]bool
 	Usage    *claude.UsageTracker
 	Reviewer *review.Reviewer
-	Favicon  []byte // SVG
+	UITest   *uitest.Tester // tests PRs on the local stack (nil = off)
+	Favicon  []byte         // SVG
 
 	mu    sync.Mutex
 	lists map[string][]github.PR // PR lists by GitHub search query ("" = the default list)
@@ -70,6 +72,9 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/review", s.handleReview)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/comment/{i}", s.handleComment)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/submit", s.handleSubmit)
+	mux.HandleFunc("GET /pr/{owner}/{name}/{n}/uitest", s.handleUITest)
+	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/uitest", s.handleUITestStart)
+	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/uitest/stop", s.handleUITestStop)
 	return mux
 }
 
@@ -129,6 +134,7 @@ var templateFuncs = template.FuncMap{
 	// A challenge reads "outcome: reason".
 	"challengeOutcome": func(s string) string { outcome, _, _ := strings.Cut(s, ": "); return outcome },
 	"challengeReason":  func(s string) string { _, reason, _ := strings.Cut(s, ": "); return reason },
+	"short":            func(sha string) string { return sha[:min(7, len(sha))] },
 	"plural": func(n int, word string) string {
 		if n == 1 {
 			return "1 " + word
