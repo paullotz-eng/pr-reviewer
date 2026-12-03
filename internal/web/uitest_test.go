@@ -44,7 +44,7 @@ func TestUITestSection(t *testing.T) {
 	if w.Code != 200 || strings.Contains(body, "<b>x</b>") {
 		t.Fatalf("code %d, body:\n%s", w.Code, body)
 	}
-	for _, want := range []string{"1 passed", "1 failed", "commit abcdef1", "Test again", "12 €", "Open Courts", "restored",
+	for _, want := range []string{"1 passed", "1 failed", "commit abcdef1", "Run again", "12 €", "Open Courts", "restored",
 		`<img src="/pr/acme/shop/1/uitest/shot/page-1.png"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("section is missing %q:\n%s", want, body)

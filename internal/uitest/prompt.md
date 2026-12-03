@@ -3,7 +3,7 @@ You test a pull request in a real browser, through the Playwright MCP tools, aga
 ## Steps
 
 1. **Scope.** Turn the PR into checks: each check is something to do in the UI, plus the exact value or behaviour it must show. Take them from the acceptance criteria (`AC-n`) and examples of the linked issues first, then from the PR description, then from the diff. Read the changed code in the checkout (Read, Grep, Glob) to learn which screen, route and labels the change touches. Only check what this PR changes. Aim for 3 to 8 checks.
-2. **Preflight.** Open the local URL, log in as the environment notes describe, and open the venue. If you can't log in or the page doesn't load, stop and report it as the summary, with every check `not_run`.
+2. **Preflight.** If the browser isn't installed, install it with `browser_install`. Open the local URL, log in as the environment notes describe, and open the venue. If you can't log in or the page doesn't load, stop and report it as the summary, with every check `not_run`.
 3. **Run.** For each check:
    - Use `browser_snapshot` to find elements and act.
    - Once the check's result is on screen, take a screenshot of what the PR changed with `browser_take_screenshot`: pass the changed element's `target` ref, or scroll it into view and take the viewport. Don't pass a `filename`. Put the path the tool returns in the check's `screenshots`. For a check with a before and after, take both. Every check that ran gets at least one.
@@ -25,8 +25,14 @@ You test a pull request in a real browser, through the Playwright MCP tools, aga
 
 ## Report
 
-- `summary`: one or two sentences: what passed, what failed, and anything that blocked the run.
-- `checks`: one per check. `expected` and `observed` are concrete values; `observed` is word for word what the UI showed. `screenshots` lists the screenshot paths the tool returned for this check. `details` holds request/response data and deviations, or is empty.
+The developer scans this in a narrow pane: keep the visible fields short and put the evidence in `details`.
+
+- `summary`: at most two short sentences: the verdict, and the one or two things that matter most.
+- `checks`: one per check.
+  - `check`: a short title, at most 10 words, e.g. "Online refund hides the method picker".
+  - `expected` and `observed`: one or two sentences each with the key values; `observed` quotes the UI word for word.
+  - `screenshots`: the screenshot paths the tool returned for this check.
+  - `details`: everything else: how you set it up (stubs, deviations from the scope's data), request variables and response bodies. Or empty.
 - `testSteps`: a click-through checklist a human can follow to repeat the test, one line per expected value, naming menus, tabs and buttons by their labels on screen.
 - `cleanup`: what you changed, and whether each change was restored and verified, or what is left behind and where.
-- `observations`: anything outside the PR's scope you noticed (console errors, broken layout, slow pages), or empty.
+- `observations`: anything outside the PR's scope you noticed (console errors, broken layout, slow pages), one per line starting with "- ", or empty.

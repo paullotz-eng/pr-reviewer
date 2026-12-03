@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"pr-reviewer/internal/uitest"
@@ -20,7 +21,9 @@ type uiTestView struct {
 	Running bool
 	Busy    string // the PR being tested, if it's another one
 	Error   string // starting failed
+	Elapsed string // how long the running test has run
 	Counts  map[string]int
+	Checks  []uitest.Check // failed first, then not run, then passed
 }
 
 func (s *Server) renderUITest(w http.ResponseWriter, pr prRef, startErr error) {
@@ -39,10 +42,16 @@ func (s *Server) renderUITest(w http.ResponseWriter, pr prRef, startErr error) {
 	if startErr != nil {
 		v.Error = startErr.Error()
 	}
+	if running {
+		v.Elapsed = time.Since(s.UITest.Started()).Round(time.Second).String()
+	}
 	if res != nil {
 		for _, c := range res.Checks {
 			v.Counts[c.Result]++
 		}
+		order := map[string]int{"fail": 0, "not_run": 1, "pass": 2}
+		v.Checks = slices.Clone(res.Checks)
+		slices.SortStableFunc(v.Checks, func(a, b uitest.Check) int { return order[a.Result] - order[b.Result] })
 	}
 	render(w, "uitest", v)
 }

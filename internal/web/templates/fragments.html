@@ -98,25 +98,33 @@
 
 {{/*
   The UI test section: a button that has Claude test the PR in a browser on the
-  local stack. While the test runs, it polls for the report.
+  local stack. While the test runs, it polls; then it shows the report, failed
+  checks first and open.
 */}}
 {{define "uitest" -}}
 <section id="uitest" class="uitest"
          {{- if .Running}} hx-get="{{.Base}}/uitest" hx-trigger="every 5s" hx-swap="outerHTML"{{end}}>
-  <div class="row">
-    <strong>UI test</strong>
+  <div class="uitest-head">
+    <span class="uitest-label">UI test</span>
     {{- if .Running}}
     <span class="spinner"></span>
-    <span>Claude is testing this PR in a browser on <a href="{{.URL}}" target="_blank">the local stack</a>… this can take 10 to 30 minutes.</span>
+    <span>Testing on the local stack… {{.Elapsed}}</span>
     <button type="button" hx-post="{{.Base}}/uitest/stop" hx-target="#uitest" hx-swap="outerHTML">Stop</button>
     {{- else}}
-    <button type="button" class="primary" hx-post="{{.Base}}/uitest" hx-target="#uitest" hx-swap="outerHTML"
-            hx-disabled-elt="this"{{if .Busy}} disabled title="{{.Busy}} is being tested"{{end}}>
-      {{- if .Result}}Test again{{else}}Test on local stack{{end -}}
+      {{- with .Result}}
+        {{- if .Error}}<span class="pill fail">error</span>{{end}}
+        {{- with index $.Counts "fail"}}<span class="pill fail">{{.}} failed</span>{{end}}
+        {{- with index $.Counts "not_run"}}<span class="pill not_run">{{.}} not run</span>{{end}}
+        {{- with index $.Counts "pass"}}<span class="pill pass">{{.}} passed</span>{{end}}
+    <span class="meta">commit {{short .HeadSHA}} · {{ago .Finished}}</span>
+      {{- end}}
+    <button type="button"{{if not .Result}} class="primary"{{end}} hx-post="{{.Base}}/uitest" hx-target="#uitest" hx-swap="outerHTML"
+            hx-disabled-elt="this"{{if .Busy}} disabled{{end}}>
+      {{- if .Result}}Run again{{else}}Test on local stack{{end -}}
     </button>
-    <span class="hint">
-      {{- if .Busy}}{{.Busy}} is being tested.
-      {{- else}}Check out the PR in {{.Dir}} first; Claude drives a Playwright browser on {{.URL}}.{{end -}}
+    <span class="meta">
+      {{- if .Busy}}{{.Busy}} is being tested
+      {{- else if not .Result}}needs the PR checked out in {{.Dir}} and the stack running{{end -}}
     </span>
     {{- end}}
   </div>
@@ -125,64 +133,52 @@
   <p class="error">{{.}}</p>
   {{- end}}
 
+  {{- if and .Result (not .Running)}}
   {{- with .Result}}
-  <details{{if not $.Running}} open{{end}}>
-    <summary>
-      {{- if .Error}}<span class="result fail">failed</span>
-      {{- else}}
-      {{- with index $.Counts "pass"}}<span class="result pass">{{.}} passed</span>{{end}}
-      {{- with index $.Counts "fail"}}<span class="result fail">{{.}} failed</span>{{end}}
-      {{- with index $.Counts "not_run"}}<span class="result not_run">{{.}} not run</span>{{end}}
-      {{- end}}
-      <span class="meta">commit {{short .HeadSHA}} · {{ago .Finished}}</span>
-    </summary>
-    {{- with .Error}}
-    <p class="error">{{.}}</p>
-    {{- end}}
-    {{- with .Summary}}
-    <p class="summary-text">{{.}}</p>
-    {{- end}}
+  {{- with .Error}}
+  <p class="error">{{.}}</p>
+  {{- end}}
+  {{- with .Summary}}
+  <p class="uitest-summary">{{.}}</p>
+  {{- end}}
 
-    {{- with .Checks}}
-    <table>
-      <thead><tr><th>Check</th><th>Expected</th><th>Observed</th><th>Result</th></tr></thead>
-      <tbody>
-      {{- range .}}
-        <tr>
-          <td>
-            {{- .Check}}
-            {{- with .Details}}<div class="details">{{.}}</div>{{end}}
-            {{- with .Screenshots}}
-            <div class="shots">
-              {{- range .}}
-              <a href="{{$.Base}}/uitest/shot/{{.}}" target="_blank"><img src="{{$.Base}}/uitest/shot/{{.}}" alt="screenshot {{.}}" loading="lazy"></a>
-              {{- end}}
-            </div>
-            {{- end}}
-          </td>
-          <td>{{.Expected}}</td>
-          <td>{{.Observed}}</td>
-          <td><span class="result {{.Result}}">{{if eq .Result "not_run"}}not run{{else}}{{.Result}}{{end}}</span></td>
-        </tr>
+  <div class="checks">
+    {{- range $.Checks}}
+    <details class="check"{{if ne .Result "pass"}} open{{end}}>
+      <summary>
+        <span class="pill {{.Result}}">{{if eq .Result "not_run"}}not run{{else}}{{.Result}}{{end}}</span>
+        <span class="check-title">{{.Check}}</span>
+        {{- with .Screenshots}}<span class="meta">{{plural (len .) "screenshot"}}</span>{{end}}
+      </summary>
+      <div class="compare">
+        <div><h5>Expected</h5><p>{{.Expected}}</p></div>
+        <div class="observed {{.Result}}"><h5>Observed</h5><p>{{.Observed}}</p></div>
+      </div>
+      {{- with .Screenshots}}
+      <div class="shots">
+        {{- range .}}
+        <a href="{{$.Base}}/uitest/shot/{{.}}" target="_blank" title="Open full size"><img src="{{$.Base}}/uitest/shot/{{.}}" alt="screenshot" loading="lazy"></a>
+        {{- end}}
+      </div>
       {{- end}}
-      </tbody>
-    </table>
+      {{- with .Details}}
+      <details class="notes"><summary>Notes and requests</summary><p>{{.}}</p></details>
+      {{- end}}
+    </details>
     {{- end}}
+  </div>
 
-    {{- with .TestSteps}}
-    <h4>Test steps</h4>
-    <ol>{{range .}}<li>{{.}}</li>{{end}}</ol>
-    {{- end}}
-    {{- with .Cleanup}}
-    <h4>Cleanup</h4>
-    <p class="details">{{.}}</p>
-    {{- end}}
-    {{- with .Observations}}
-    <h4>Observations</h4>
-    <p class="details">{{.}}</p>
-    {{- end}}
-    <p class="meta">Screenshots are in {{.Output}}</p>
-  </details>
+  {{- with .Observations}}
+  <details class="more"><summary>Observations outside the PR</summary><p>{{.}}</p></details>
+  {{- end}}
+  {{- with .TestSteps}}
+  <details class="more"><summary>Steps to test it by hand ({{len .}})</summary><ol>{{range .}}<li>{{.}}</li>{{end}}</ol></details>
+  {{- end}}
+  {{- with .Cleanup}}
+  <details class="more"><summary>Cleanup</summary><p>{{.}}</p></details>
+  {{- end}}
+  <p class="meta">Screenshots are in {{.Output}}</p>
+  {{- end}}
   {{- end}}
 </section>
 {{- end}}

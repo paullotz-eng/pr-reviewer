@@ -79,6 +79,7 @@ type Tester struct {
 
 	mu      sync.Mutex
 	running string             // github.Key of the running test ("" = none)
+	started time.Time          // when it started
 	cancel  context.CancelFunc // stops the running test
 	done    chan struct{}      // closed when the running test ends
 	results map[string]*Result // by github.Key
@@ -134,6 +135,13 @@ func (t *Tester) Get(key string) (res *Result, running bool, busy string) {
 	return res, t.running == key, t.running
 }
 
+// Started returns when the running test started.
+func (t *Tester) Started() time.Time {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.started
+}
+
 // Start checks that the local stack runs the PR's code, then tests it in the
 // background. The error says what to do before trying again.
 func (t *Tester) Start(ctx context.Context, repo string, n int) error {
@@ -165,7 +173,7 @@ func (t *Tester) Start(ctx context.Context, repo string, n int) error {
 		return fmt.Errorf("%s is being tested, wait for it or stop it", t.running)
 	}
 	runCtx, cancel := context.WithTimeout(t.ctx, 45*time.Minute)
-	t.running, t.cancel, t.done = key, cancel, make(chan struct{})
+	t.running, t.cancel, t.done, t.started = key, cancel, make(chan struct{}), time.Now()
 	go t.run(runCtx, repo, n, sha)
 	return nil
 }
@@ -246,7 +254,9 @@ func (t *Tester) test(ctx context.Context, repo string, n int, res *Result) erro
 	mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		"playwright": map[string]any{
 			"command": "npx",
-			"args":    []string{"-y", "@playwright/mcp@latest", "--isolated", "--ignore-https-errors", "--output-dir", res.Output},
+			// Playwright's own Chromium ("Google Chrome for Testing"), not your Chrome,
+			// so a window manager can keep it apart from your browser.
+			"args": []string{"-y", "@playwright/mcp@latest", "--browser", "chromium", "--isolated", "--ignore-https-errors", "--output-dir", res.Output},
 		},
 	}})
 	out, err := t.opts.Claude.Run(ctx, claude.Request{
