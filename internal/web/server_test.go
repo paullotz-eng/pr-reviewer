@@ -112,6 +112,7 @@ func TestTemplates(t *testing.T) {
 		"background: #EF4444",
 		"request changes",
 		`class="verdict verdict-request_changes"`,
+		"Post now",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("review is missing %q", want)

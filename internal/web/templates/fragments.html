@@ -207,7 +207,8 @@
 
 {{/*
   The review is one form: the ticked comments and their (possibly edited)
-  bodies are submitted together.
+  bodies are submitted together. On your own PR there is no verdict and nothing
+  is posted: the ticked comments are copied as a prompt for your coding agent.
 */}}
 {{define "review" -}}
 <form id="review"
@@ -217,12 +218,14 @@
       hx-disinherit="*">
 
   <div class="summary">
+    {{- if not .Own}}
     {{- with .Rev.Overview}}
     <div class="overview">{{.}}</div>
     {{- end}}
+    {{- end}}
 
-    <div class="verdict verdict-{{.Rev.Verdict}}">
-      {{verdict .Rev.Verdict}}
+    <div class="verdict{{if not .Own}} verdict-{{.Rev.Verdict}}{{end}}">
+      {{if .Own}}Self-review{{else}}{{verdict .Rev.Verdict}}{{end}}
       {{- with .Rev.Conventions}}<span class="tag conv">{{.}}</span>{{end}}
       {{- with .Rev.Challenge}}<span class="tag chal">{{.}}</span>{{end}}
       <button type="button" hx-get="{{.Base}}?force=1" hx-target="#main" hx-swap="innerHTML">
@@ -230,7 +233,9 @@
       </button>
     </div>
 
+    {{- if not .Own}}
     <p class="summary-text">{{.Rev.Summary}}</p>
+    {{- end}}
 
     {{- if .Outdated}}
     <div class="warn">
@@ -241,8 +246,11 @@
 
   <div class="hint">
     {{len .Comments}} suggested comments, sorted by severity and importance.
+    {{- if .Own}}
+    Edit them, tick the ones to fix, and copy them for your agent. Nothing is posted on your own PR.
+    {{- else}}
     Edit them, post one now, or tick them and submit them together as one review.
-    {{- if .Own}} This is your own PR, so GitHub only takes a comment, not an approval or a change request.{{end}}
+    {{- end}}
   </div>
 
   {{range .Comments}}
@@ -262,6 +270,13 @@
   </details>
   {{- end}}
 
+  {{- if .Own}}
+  <div class="submit">
+    <div class="row">
+      <button type="button" class="primary" data-pr="{{.Ref}}" onclick="copyForAgent(this)">Copy <span class="count">{{plural .Picked "comment"}}</span> for your agent</button>
+    </div>
+  </div>
+  {{- else}}
   <div class="submit">
     <textarea name="body" placeholder="Review summary (optional, posted as the review body)"></textarea>
     <div class="row">
@@ -274,6 +289,7 @@
       <span class="status" id="submit-status"></span>
     </div>
   </div>
+  {{- end}}
 </form>
 {{- end}}
 
@@ -281,6 +297,7 @@
 {{/* One suggested comment. Posting it swaps in this card again, as posted or failed. */}}
 {{define "comment" -}}
 <div class="comment {{.Severity}}{{if .PostedURL}} posted{{end}}{{if .Error}} failed{{end}}"
+     data-location="{{location .Comment}}"
      {{- if .Edited}} data-edited{{end}}>
 
   <div class="top">
@@ -313,11 +330,13 @@
   {{- if not .PostedURL}}
   <div class="actions">
     <button type="button" onclick="toggleEdit(this)">Edit</button>
+    {{- if not .Own}}
     <button type="button"
             hx-post="{{.Base}}/comment/{{.Index}}"
             hx-target="closest .comment"
             hx-swap="outerHTML"
             hx-indicator="closest .comment">Post now</button>
+    {{- end}}
   </div>
   {{- end}}
 </div>

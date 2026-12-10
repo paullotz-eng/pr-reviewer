@@ -72,16 +72,21 @@ func TestMyPRs(t *testing.T) {
 		t.Error("an own PR's review started on open")
 	}
 
-	// A stored review of your own PR offers only a comment.
+	// A stored review of your own PR has no verdict and posts nothing: the
+	// ticked comments are copied for your agent, in plain form.
 	w := httptest.NewRecorder()
 	rev := s.Reviewer.Stored("acme/shop#1")
 	s.renderReview(w, prRef{Repo: "acme/shop", Number: 1}, rev, false)
-	contains(t, "own review", w.Body.String(), `value="COMMENT" selected`, "your own PR")
-	if strings.Contains(w.Body.String(), "APPROVE") || strings.Contains(w.Body.String(), "REQUEST_CHANGES") {
-		t.Error("own review offers approve or request changes")
+	own := w.Body.String()
+	contains(t, "own review", own, "Self-review", `data-pr="acme/shop#1"`, "copyForAgent(this)",
+		`data-location="general"`, "issue(blocking): s</textarea>")
+	for _, unwanted := range []string{"Request changes", `name="event"`, "Post now", "Submit review"} {
+		if strings.Contains(own, unwanted) {
+			t.Errorf("own review shows %q", unwanted)
+		}
 	}
-	contains(t, "own submit", get(t, s, "POST", "/pr/acme/shop/1/submit", url.Values{"event": {"APPROVE"}}),
-		"approve or request changes on your own PR")
+	contains(t, "own submit", get(t, s, "POST", "/pr/acme/shop/1/submit", url.Values{"event": {"COMMENT"}}),
+		"copy the comments for your agent")
 }
 
 func TestThreadCard(t *testing.T) {

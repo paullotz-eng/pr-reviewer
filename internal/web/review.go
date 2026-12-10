@@ -39,16 +39,18 @@ func (p prRef) path() string { return fmt.Sprintf("/pr/%s/%d", p.Repo, p.Number)
 func (p prRef) githubURL() string { return github.URL(p.Repo, p.Number) }
 
 // reviewView is the review pane: one form, so the ticked comments and their
-// (possibly edited) bodies are submitted together.
+// (possibly edited) bodies are submitted together. On your own PR nothing is
+// posted: the ticked comments are copied for your coding agent instead.
 type reviewView struct {
 	Base     string // the PR's URL in this app
+	Ref      string // owner/name#n
 	Rev      *review.Review
 	Outdated bool // new commits were pushed after the review
 	Comments []commentView
 	Picked   int    // how many comments are ticked
 	Event    string // preselected review event, from the verdict
 	Events   []option
-	Own      bool // your own PR: GitHub allows only comments
+	Own      bool // your own PR: no verdict, no posting, copy for your agent
 }
 
 var (
@@ -57,7 +59,6 @@ var (
 		{"APPROVE", "Approve"},
 		{"REQUEST_CHANGES", "Request changes"},
 	}
-	ownEvents = allEvents[:1]
 )
 
 type commentView struct {
@@ -67,32 +68,37 @@ type commentView struct {
 	Picked bool   // ticked for the review
 	Edited bool   // Body differs from what the reviewer wrote
 	Error  string // posting it failed
+	Own    bool   // your own PR: copied for your agent, never posted
 }
 
-func (s *Server) newCommentView(pr prRef, i int, c review.Comment) commentView {
-	return commentView{
+func (s *Server) newCommentView(pr prRef, i int, c review.Comment, own bool) commentView {
+	v := commentView{
 		Comment: c,
 		Index:   i,
 		Base:    pr.path(),
 		Picked:  c.PostedURL == "",
 		Edited:  s.Reviewer.Edited(c),
+		Own:     own,
 	}
+	if own && c.Decoration != "" {
+		// An agent reads "issue(blocking): subject", not badge markdown.
+		v.Body, v.Edited = review.RenderComment(c, true), false
+	}
+	return v
 }
 
 func (s *Server) renderReview(w http.ResponseWriter, pr prRef, rev *review.Review, outdated bool) {
 	v := reviewView{
 		Base:     pr.path(),
+		Ref:      pr.key(),
 		Rev:      rev,
 		Outdated: outdated,
 		Event:    strings.ToUpper(rev.Verdict),
 		Events:   allEvents,
 		Own:      s.own(pr, rev),
 	}
-	if v.Own {
-		v.Event, v.Events = "COMMENT", ownEvents
-	}
 	for i, c := range rev.Comments {
-		cv := s.newCommentView(pr, i, c)
+		cv := s.newCommentView(pr, i, c, v.Own)
 		if cv.Picked {
 			v.Picked++
 		}
@@ -181,6 +187,10 @@ func (s *Server) handleComment(w http.ResponseWriter, r *http.Request) {
 		render(w, "review-error", "unknown review or comment, re-run the review")
 		return
 	}
+	if s.own(pr, rev) {
+		http.Error(w, "comments on your own PR are copied for your agent, not posted", http.StatusForbidden)
+		return
+	}
 	c := rev.Comments[i]
 	if body, ok := r.PostForm["body-"+strconv.Itoa(i)]; ok {
 		c.Body = body[0] // possibly edited
@@ -190,7 +200,7 @@ func (s *Server) handleComment(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	url, err := github.PostComment(ctx, pr.Repo, pr.Number, rev.HeadSHA, c.GitHub())
 
-	card := s.newCommentView(pr, i, c)
+	card := s.newCommentView(pr, i, c, false)
 	if err != nil {
 		log.Print(err)
 		card.Error = err.Error()
@@ -229,8 +239,8 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		fail("unknown review, re-run it")
 		return
 	}
-	if event != "COMMENT" && s.own(pr, rev) {
-		fail("GitHub doesn't let you approve or request changes on your own PR: submit it as a comment.")
+	if s.own(pr, rev) {
+		fail("This is your own PR: copy the comments for your agent instead of posting them.")
 		return
 	}
 

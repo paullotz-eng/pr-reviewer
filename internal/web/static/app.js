@@ -43,12 +43,12 @@ document.addEventListener('htmx:afterSwap', (event) => {
 
 // copyText copies a textarea's value or an element's text, and says so on the button.
 function copyText(button, el) {
-  const label = button.textContent;
+  const label = button.innerHTML;
   navigator.clipboard.writeText(el.value ?? el.textContent).then(
     () => { button.textContent = 'Copied'; },
     () => { button.textContent = 'Copy failed'; },
   );
-  setTimeout(() => { button.textContent = label; }, 1500);
+  setTimeout(() => { button.innerHTML = label; updateCount(); }, 1500);
 }
 
 // --- Review comments ---
@@ -94,6 +94,20 @@ function updateCount() {
 
   const n = form.querySelectorAll('[name=pick]:checked').length;
   form.querySelector('.count').textContent = `${n} comment${n === 1 ? '' : 's'}`;
+}
+
+// copyForAgent copies the ticked comments of a self-review, as edited, as one
+// prompt for a coding agent.
+function copyForAgent(button) {
+  const items = [...button.closest('form').querySelectorAll('.comment')]
+    .filter((card) => card.querySelector('[name=pick]:checked'))
+    .map((card, i) => `${i + 1}. ${card.dataset.location}\n${card.querySelector('textarea.edit').value.trim()}`);
+  if (items.length === 0) return;
+
+  const text = `Address these review comments on ${button.dataset.pr}. ` +
+    'Check each against the code first, and tell me if one is wrong instead of applying it.\n\n' +
+    items.join('\n\n') + '\n';
+  copyText(button, { value: text });
 }
 
 document.addEventListener('change', (event) => {
