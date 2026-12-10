@@ -51,7 +51,9 @@ func main() {
 	go review.CleanStaleCheckouts(os.TempDir(), 20*time.Minute)
 	go usage.Probe(ctx)
 
+	dataDir := filepath.Dir(s.store)
 	reviewer := review.NewReviewer(opts, s.store)
+	drafter := review.NewDrafter(opts, filepath.Join(dataDir, "drafts.json"))
 
 	if s.watch > 0 && len(members) > 0 {
 		w := &watch.Watcher{
@@ -76,7 +78,7 @@ func main() {
 			URL:    s.uiTestURL,
 			Dir:    s.uiTestDir,
 			Notes:  s.uiTestNotes,
-		}, filepath.Join(filepath.Dir(s.store), "uitests.json"))
+		}, filepath.Join(dataDir, "uitests.json"))
 		if err != nil {
 			log.Printf("UI tests disabled: %v", err)
 		}
@@ -90,6 +92,7 @@ func main() {
 		Members:  members,
 		Usage:    usage,
 		Reviewer: reviewer,
+		Drafter:  drafter,
 		UITest:   tester,
 		Favicon:  avatarSVG,
 	}
@@ -97,6 +100,7 @@ func main() {
 
 	log.Print("shutting down, stopping running reviews and UI tests ...")
 	reviewer.Wait(10 * time.Second)
+	drafter.Wait(10 * time.Second)
 	tester.Wait(10 * time.Second)
 }
 

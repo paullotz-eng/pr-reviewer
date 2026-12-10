@@ -43,6 +43,7 @@ type Review struct {
 	Verdict  string    `json:"verdict"` // approve | comment | request_changes
 	Comments []Comment `json:"comments"`
 	HeadSHA  string    `json:"headSha"`
+	Author   string    `json:"author"` // the PR's author
 
 	// Conventions describes whether the conventions doc was used ("" = not applicable).
 	Conventions string `json:"conventions"`
@@ -166,7 +167,7 @@ func Run(ctx context.Context, o Options, repo string, n int) (*Review, error) {
 		r.Challenge = "challenger failed, findings unchecked: " + truncate(err.Error(), 200)
 	}
 
-	r.HeadSHA, r.Conventions, r.Context, r.Skipped = pr.HeadRefOid, conventions, scope, skipped
+	r.HeadSHA, r.Author, r.Conventions, r.Context, r.Skipped = pr.HeadRefOid, pr.Author.Login, conventions, scope, skipped
 	for i := range r.Comments {
 		c := &r.Comments[i]
 		c.Body = RenderComment(*c, o.PlainCC)

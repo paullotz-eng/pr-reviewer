@@ -1,0 +1,141 @@
+{
+  "search": {
+    "nodes": [
+      {
+        "number": 200,
+        "title": "Fake PR 0",
+        "url": "https://github.com/acme/shop/pull/200",
+        "isDraft": false,
+        "state": "OPEN",
+        "createdAt": "2026-12-07T14:27:08Z",
+        "updatedAt": "2026-12-10T09:52:44Z",
+        "headRefName": "feature-1",
+        "repository": {
+          "nameWithOwner": "acme/shop"
+        },
+        "author": {
+          "login": "octo-me"
+        },
+        "reviewDecision": "APPROVED",
+        "reviewRequests": {
+          "totalCount": 0
+        },
+        "reviewThreads": {
+          "totalCount": 6,
+          "nodes": [
+            {
+              "isResolved": false
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            }
+          ]
+        }
+      },
+      {
+        "number": 201,
+        "title": "Fake PR 1",
+        "url": "https://github.com/acme/shop/pull/201",
+        "isDraft": false,
+        "state": "OPEN",
+        "createdAt": "2026-12-07T13:54:34Z",
+        "updatedAt": "2026-12-10T08:39:21Z",
+        "headRefName": "feature-2",
+        "repository": {
+          "nameWithOwner": "acme/shop"
+        },
+        "author": {
+          "login": "octo-me"
+        },
+        "reviewDecision": "REVIEW_REQUIRED",
+        "reviewRequests": {
+          "totalCount": 5
+        },
+        "reviewThreads": {
+          "totalCount": 6,
+          "nodes": [
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            },
+            {
+              "isResolved": true
+            }
+          ]
+        }
+      },
+      {
+        "number": 202,
+        "title": "Fake PR 2",
+        "url": "https://github.com/acme/shop/pull/202",
+        "isDraft": true,
+        "state": "OPEN",
+        "createdAt": "2026-12-07T09:08:45Z",
+        "updatedAt": "2026-12-07T09:29:05Z",
+        "headRefName": "feature-3",
+        "repository": {
+          "nameWithOwner": "acme/shop"
+        },
+        "author": {
+          "login": "octo-me"
+        },
+        "reviewDecision": "REVIEW_REQUIRED",
+        "reviewRequests": {
+          "totalCount": 0
+        },
+        "reviewThreads": {
+          "totalCount": 0,
+          "nodes": []
+        }
+      },
+      {
+        "number": 203,
+        "title": "Fake PR 3",
+        "url": "https://github.com/acme/shop/pull/203",
+        "isDraft": true,
+        "state": "OPEN",
+        "createdAt": "2026-12-03T12:33:31Z",
+        "updatedAt": "2026-12-03T13:28:44Z",
+        "headRefName": "feature-4",
+        "repository": {
+          "nameWithOwner": "acme/shop"
+        },
+        "author": {
+          "login": "octo-me"
+        },
+        "reviewDecision": "REVIEW_REQUIRED",
+        "reviewRequests": {
+          "totalCount": 0
+        },
+        "reviewThreads": {
+          "totalCount": 0,
+          "nodes": []
+        }
+      },
+      {}
+    ]
+  }
+}

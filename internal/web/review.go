@@ -47,7 +47,18 @@ type reviewView struct {
 	Comments []commentView
 	Picked   int    // how many comments are ticked
 	Event    string // preselected review event, from the verdict
+	Events   []option
+	Own      bool // your own PR: GitHub allows only comments
 }
+
+var (
+	allEvents = []option{
+		{"COMMENT", "Comment"},
+		{"APPROVE", "Approve"},
+		{"REQUEST_CHANGES", "Request changes"},
+	}
+	ownEvents = allEvents[:1]
+)
 
 type commentView struct {
 	review.Comment
@@ -74,6 +85,11 @@ func (s *Server) renderReview(w http.ResponseWriter, pr prRef, rev *review.Revie
 		Rev:      rev,
 		Outdated: outdated,
 		Event:    strings.ToUpper(rev.Verdict),
+		Events:   allEvents,
+		Own:      s.own(pr, rev),
+	}
+	if v.Own {
+		v.Event, v.Events = "COMMENT", ownEvents
 	}
 	for i, c := range rev.Comments {
 		cv := s.newCommentView(pr, i, c)
@@ -96,6 +112,11 @@ func (s *Server) cachedPR(ref prRef) github.PR {
 			}
 		}
 	}
+	for _, pr := range s.mine {
+		if pr.Repo == ref.Repo && pr.Number == ref.Number {
+			return pr.PR
+		}
+	}
 	return github.PR{Repo: ref.Repo, Number: ref.Number, Title: ref.key(), URL: ref.githubURL()}
 }
 
@@ -108,10 +129,12 @@ func (s *Server) handlePR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	render(w, "pr", map[string]any{
-		"PR":     s.cachedPR(pr),
-		"Base":   pr.path(),
-		"Force":  r.URL.Query().Get("force") != "",
-		"UITest": s.UITest.Supports(pr.Repo),
+		"PR":       s.cachedPR(pr),
+		"Base":     pr.path(),
+		"Force":    r.URL.Query().Get("force") != "",
+		"UITest":   s.UITest.Supports(pr.Repo),
+		"Own":      s.own(pr, s.Reviewer.Stored(pr.key())),
+		"Reviewed": s.Reviewer.Known(pr.key()),
 	})
 }
 
@@ -204,6 +227,10 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	rev := s.Reviewer.Stored(pr.key())
 	if rev == nil {
 		fail("unknown review, re-run it")
+		return
+	}
+	if event != "COMMENT" && s.own(pr, rev) {
+		fail("GitHub doesn't let you approve or request changes on your own PR: submit it as a comment.")
 		return
 	}
 

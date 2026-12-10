@@ -83,6 +83,19 @@
 <div id="uitest" hx-get="{{.Base}}/uitest" hx-trigger="load" hx-swap="outerHTML"></div>
 {{- end}}
 
+{{- if .Own}}
+<div id="threads" hx-get="{{.Base}}/threads" hx-trigger="load" hx-swap="outerHTML">
+  <p class="empty"><span class="spinner"></span>Loading review threads…</p>
+</div>
+{{- end}}
+
+{{- /* Your own PR isn't reviewed on open: that's a button, so answering threads stays cheap. */}}
+{{- if and .Own (not .Reviewed) (not .Force)}}
+<div id="review" class="self-review">
+  <button type="button" class="primary" hx-get="{{.Base}}?force=1" hx-target="#main" hx-swap="innerHTML">Self-review</button>
+  <span class="meta">Claude reviews your PR like a teammate would. Nothing is posted until you click.</span>
+</div>
+{{- else}}
 <div id="review"
      hx-post="{{.Base}}/review"
      hx-trigger="load"
@@ -93,6 +106,7 @@
     Claude is reviewing this PR… (this can take a minute or two)
   </p>
 </div>
+{{- end}}
 {{- end}}
 
 
@@ -228,6 +242,7 @@
   <div class="hint">
     {{len .Comments}} suggested comments, sorted by severity and importance.
     Edit them, post one now, or tick them and submit them together as one review.
+    {{- if .Own}} This is your own PR, so GitHub only takes a comment, not an approval or a change request.{{end}}
   </div>
 
   {{range .Comments}}
@@ -251,7 +266,7 @@
     <textarea name="body" placeholder="Review summary (optional, posted as the review body)"></textarea>
     <div class="row">
       <select name="event">
-        {{- range events}}
+        {{- range .Events}}
         <option value="{{.Value}}"{{if eq .Value $.Event}} selected{{end}}>{{.Label}}</option>
         {{- end}}
       </select>

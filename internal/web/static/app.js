@@ -1,6 +1,6 @@
 // The little client-side behaviour htmx doesn't cover: the Enter search,
-// which PR is open, the edit toggle and the comment count. Everything else is
-// rendered by the Go server.
+// which PR is open, the edit toggle, the comment count and copy buttons.
+// Everything else is rendered by the Go server.
 
 const filters = () => document.getElementById('filters').elements;
 
@@ -28,8 +28,28 @@ document.addEventListener('click', (event) => {
 
   document.querySelectorAll('.pr.active').forEach((el) => el.classList.remove('active'));
   pr.classList.add('active');
-  filters().open.value = pr.dataset.key;
+  openKey = pr.dataset.key;
+  const form = document.getElementById('filters');
+  if (form) form.elements.open.value = openKey;
 });
+
+// My PRs has no filter form to tell the server, so the highlight is put back
+// after each refresh of the list here.
+let openKey = '';
+document.addEventListener('htmx:afterSwap', (event) => {
+  if (event.target.id !== 'prs' || !openKey) return;
+  event.target.querySelector(`.pr[data-key="${CSS.escape(openKey)}"]`)?.classList.add('active');
+});
+
+// copyText copies a textarea's value or an element's text, and says so on the button.
+function copyText(button, el) {
+  const label = button.textContent;
+  navigator.clipboard.writeText(el.value ?? el.textContent).then(
+    () => { button.textContent = 'Copied'; },
+    () => { button.textContent = 'Copy failed'; },
+  );
+  setTimeout(() => { button.textContent = label; }, 1500);
+}
 
 // --- Review comments ---
 

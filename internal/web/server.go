@@ -26,7 +26,8 @@ import (
 )
 
 // This file has the server and its routes; list.go the PR list in the
-// sidebar; review.go the review pane; uitest.go the UI test section.
+// sidebar; review.go the review pane; uitest.go the UI test section; mine.go
+// your own PRs and their review threads.
 
 var (
 	//go:embed templates
@@ -46,11 +47,13 @@ type Server struct {
 	Members  map[string]bool
 	Usage    *claude.UsageTracker
 	Reviewer *review.Reviewer
-	UITest   *uitest.Tester // tests PRs on the local stack (nil = off)
-	Favicon  []byte         // SVG
+	Drafter  *review.Drafter // drafts answers to review threads on your PRs
+	UITest   *uitest.Tester  // tests PRs on the local stack (nil = off)
+	Favicon  []byte          // SVG
 
 	mu    sync.Mutex
 	lists map[string][]github.PR // PR lists by GitHub search query ("" = the default list)
+	mine  []github.MyPR          // your open PRs (nil = not loaded yet)
 }
 
 // Handler serves the app on addr, refusing requests from other websites.
@@ -67,6 +70,8 @@ func (s *Server) routes() *http.ServeMux {
 
 	mux.HandleFunc("GET /{$}", s.handleIndex)
 	mux.HandleFunc("GET /prs", s.handlePRs)
+	mux.HandleFunc("GET /mine", s.handleMine)
+	mux.HandleFunc("GET /mine/prs", s.handleMinePRs)
 
 	mux.HandleFunc("GET /pr/{owner}/{name}/{n}", s.handlePR)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/review", s.handleReview)
@@ -76,6 +81,10 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/uitest", s.handleUITestStart)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/uitest/stop", s.handleUITestStop)
 	mux.HandleFunc("GET /pr/{owner}/{name}/{n}/uitest/shot/{file}", s.handleUITestShot)
+	mux.HandleFunc("GET /pr/{owner}/{name}/{n}/threads", s.handleThreads)
+	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/threads/{id}/draft", s.handleThreadDraft)
+	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/threads/{id}/reply", s.handleThreadReply)
+	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/threads/{id}/resolve", s.handleThreadResolve)
 	return mux
 }
 
@@ -122,6 +131,14 @@ func render(w http.ResponseWriter, name string, data any) {
 	w.Write(buf.Bytes())
 }
 
+// renderPage renders the whole page for a view: "review" (PRs to review) or
+// "mine".
+func (s *Server) renderPage(w http.ResponseWriter, view string, data map[string]any) {
+	page := map[string]any{"View": view, "Usage": newUsageView(s.Usage.Get(), time.Now())}
+	maps.Copy(page, data)
+	render(w, "index.html", page)
+}
+
 var templateFuncs = template.FuncMap{
 	"ago":        ago,
 	"verdict":    review.VerdictText,
@@ -136,23 +153,40 @@ var templateFuncs = template.FuncMap{
 	"challengeOutcome": func(s string) string { outcome, _, _ := strings.Cut(s, ": "); return outcome },
 	"challengeReason":  func(s string) string { _, reason, _ := strings.Cut(s, ": "); return reason },
 	"short":            func(sha string) string { return sha[:min(7, len(sha))] },
+	"diffLines":        diffLines,
 	"plural": func(n int, word string) string {
 		if n == 1 {
 			return "1 " + word
 		}
 		return fmt.Sprintf("%d %ss", n, word)
 	},
-	"events": func() []option {
-		return []option{
-			{"COMMENT", "Comment"},
-			{"APPROVE", "Approve"},
-			{"REQUEST_CHANGES", "Request changes"},
-		}
-	},
 }
 
 // option is a choice in a <select>.
 type option struct{ Value, Label string }
+
+// diffLine is a line of a unified diff; Kind ("add", "del", "hunk", "file" or
+// "") picks its colour.
+type diffLine struct{ Kind, Text string }
+
+func diffLines(diff string) []diffLine {
+	var lines []diffLine
+	for _, l := range strings.Split(strings.TrimRight(diff, "\n"), "\n") {
+		kind := ""
+		switch {
+		case strings.HasPrefix(l, "+++"), strings.HasPrefix(l, "---"), strings.HasPrefix(l, "diff --git"):
+			kind = "file"
+		case strings.HasPrefix(l, "@@"):
+			kind = "hunk"
+		case strings.HasPrefix(l, "+"):
+			kind = "add"
+		case strings.HasPrefix(l, "-"):
+			kind = "del"
+		}
+		lines = append(lines, diffLine{kind, l})
+	}
+	return lines
+}
 
 // or returns s, or fallback if s is empty.
 func or(s, fallback string) string {

@@ -4,7 +4,8 @@
 
 Local web app: list open PRs → click one → Claude reviews it → edit the suggested
 [Conventional Comments](https://conventionalcomments.org), then post them one by
-one or submit them together as a GitHub review with a verdict.
+one or submit them together as a GitHub review with a verdict. A second view,
+**My PRs**, covers your own work: self-review, and answering review threads.
 
 Requires `gh` (authenticated) and `claude` on your PATH. No Go dependencies: the
 frontend is Go templates in `internal/web/`, swapped in by [htmx](https://htmx.org)
@@ -88,6 +89,19 @@ ui-test-notes = /path/to/ui-test-notes.md
   time). It is read once at startup with a tiny haiku call, then updated after
   each review, and kept across restarts.
 
+- **My PRs:** your open PRs (`author:@me`, within `-repo`, or else the team's
+  org), with their review decision and a count of unresolved review threads.
+  Opening one doesn't start a review: **Self-review** runs the normal reviewer,
+  and since GitHub doesn't let you approve or request changes on your own PR,
+  only a comment is offered. Above it, each unresolved thread has **Draft an
+  answer**: Claude reads the thread and the PR head (in the same temporary,
+  read-only checkout the reviewer uses) and says whether the comment is right,
+  proposes the change as a unified diff (with a copy button, never applied to
+  any working tree), and drafts a reply. Edit the reply, then **Post reply**
+  and, if you like, **Resolve thread**. Drafts are kept on disk; a warning
+  shows when someone commented after the draft. The instructions are in
+  `internal/review/address.md`.
+
 - **Comment format:** matches the [Pullpo Conventional Comments extension](https://github.com/pullpo-io/conventional-comments)
   the team uses, so posted comments look the same as hand-written ones and the
   extension recognises them: its badge style by default, or
@@ -103,8 +117,9 @@ ui-test-notes = /path/to/ui-test-notes.md
 - Comments with a file/line go inline on the reviewed commit. If GitHub rejects
   the line, a single comment falls back to a normal PR comment ending in
   `file:line`. In a review it goes into the review body.
-- Reviews and posted state are saved to disk (`-store`). "Re-run review" forces a
-  fresh review. A warning shows when commits were pushed after the review.
+- Reviews and posted state are saved to disk (`-store`; thread drafts go
+  next to it). "Re-run review" forces a fresh review. A
+  warning shows when commits were pushed after the review.
 - **Stopping:** Ctrl-C stops running reviews cleanly, ending their `claude`
   process and removing their checkout. Checkouts left behind by a hard kill
   are removed at the next start, once they are 20 minutes old.
@@ -119,7 +134,8 @@ main.go, config.go     flags, config file and wiring
 internal/github/       everything that talks to GitHub, through the gh CLI
 internal/claude/       running the claude CLI, and the plan usage it reports
 internal/review/       reviewing a PR: prompts, challenger, comment format,
-                       checkout of the PR head, stored reviews
+                       checkout of the PR head, stored reviews; drafting
+                       answers to review threads on your own PRs
 internal/watch/        auto-reviewing new team PRs
 internal/uitest/       testing a PR in a browser on your local stack
 internal/web/          the web UI: handlers, templates/, static/ (CSS, JS, htmx)

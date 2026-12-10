@@ -1,0 +1,127 @@
+{{/*
+  The My PRs view: your open PRs in the sidebar, and on a PR's page its
+  unresolved review threads, each with an answer Claude drafts on request.
+*/}}
+
+
+{{define "mine-prs" -}}
+{{range .PRs -}}
+<div class="pr" data-key="{{.Key}}" hx-get="/pr/{{.Repo}}/{{.Number}}" hx-target="#main">
+  <div class="title">
+    {{.Title}}
+    {{- if .IsDraft}}<span class="draft">draft</span>{{end}}
+    {{- if eq .ReviewDecision "CHANGES_REQUESTED"}}<span class="tag changes">changes requested</span>
+    {{- else if eq .ReviewDecision "APPROVED"}}<span class="tag you">approved</span>{{end}}
+  </div>
+  <div class="meta">
+    <span>{{.Repo}}#{{.Number}} · updated {{ago .UpdatedAt}}</span>
+    {{- if .Unresolved}}
+    <span class="tag threads" title="Unresolved review threads">{{plural .Unresolved "open thread"}}</span>
+    {{- end}}
+    {{- if .Status}}
+    <span class="status-tag {{.StatusKind}}" title="Self-review: click the PR to open it">{{.Status}}</span>
+    {{- end}}
+  </div>
+</div>
+{{else -}}
+<p class="empty padded">You have no open pull requests{{with .Scope}} in {{.}}{{end}}.</p>
+{{- end}}
+{{- end}}
+
+
+{{define "threads" -}}
+<section id="threads" class="uitest threads">
+  <div class="uitest-head">
+    <span class="uitest-label">Review threads</span>
+    <span class="meta">{{plural (len .Threads) "unresolved thread"}}</span>
+    <button type="button" hx-get="{{.Base}}/threads" hx-target="#threads" hx-swap="outerHTML">Refresh</button>
+  </div>
+  {{- with .Error}}
+  <p class="error">{{.}}</p>
+  {{- end}}
+  {{- range .Threads}}
+  {{template "thread" .}}
+  {{- end}}
+</section>
+{{- end}}
+
+
+{{/* One thread: its comments, then Claude's draft and the reply to post. */}}
+{{define "thread" -}}
+<div class="thread">
+  <div class="top">
+    <span class="location">{{.Path}}:{{.Line}}</span>
+    {{- if .Outdated}}<span class="draft">outdated</span>{{end}}
+    <a class="status" href="{{(index .Comments 0).URL}}" target="_blank">on GitHub</a>
+  </div>
+  {{- range .Comments}}
+  <div class="thread-comment">
+    <div class="meta">@{{.Author}} · {{ago .CreatedAt}}</div>
+    <div class="body">{{.Body}}</div>
+  </div>
+  {{- end}}
+
+  {{- with .Error}}
+  <p class="error">{{.}}</p>
+  {{- end}}
+
+  {{- with .Draft}}
+  <form class="answer" hx-post="{{$.Base}}/threads/{{$.ID}}/reply" hx-target="closest .thread" hx-swap="outerHTML"
+        hx-disabled-elt="find button" hx-indicator="closest .thread">
+    <div class="answer-head">
+      <span class="pill {{.Verdict}}">{{.Verdict}}</span>
+      <span class="meta">{{.Context}} · commit {{short .HeadSHA}}</span>
+    </div>
+    {{- if $.Stale}}
+    <div class="warn">There are new comments since this draft: redraft it.</div>
+    {{- end}}
+    <p class="assessment">{{.Assessment}}</p>
+    {{- with .Diff}}
+    <div class="answer-head">
+      <span class="meta">Proposed change, not applied anywhere</span>
+      <button type="button" onclick="copyText(this, this.closest('.answer').querySelector('pre.diff'))">Copy diff</button>
+    </div>
+    <pre class="diff">{{range diffLines .}}<span class="{{.Kind}}">{{.Text}}</span>
+{{end}}</pre>
+    {{- end}}
+    {{- if .ReplyURL}}
+    <div class="body">{{.Reply}}</div>
+    {{- else}}
+    <textarea class="edit" name="reply" aria-label="Reply">{{.Reply}}</textarea>
+    {{- end}}
+    <div class="actions">
+      {{- if .ReplyURL}}
+      <a href="{{.ReplyURL}}" target="_blank">✓ replied</a>
+      {{- else}}
+      <button class="primary">Post reply</button>
+      {{- end}}
+      <button type="button" hx-post="{{$.Base}}/threads/{{$.ID}}/resolve">Resolve thread</button>
+      <button type="button" hx-post="{{$.Base}}/threads/{{$.ID}}/draft" hx-vals='{"force": "1"}'>Redraft</button>
+      <span class="htmx-indicator"><span class="spinner"></span>working…</span>
+    </div>
+  </form>
+  {{- else}}
+  <div class="actions">
+    {{- if .Running}}
+    <span><span class="spinner"></span>Claude is drafting an answer…</span>
+    {{- else}}
+    <button type="button" hx-post="{{.Base}}/threads/{{.ID}}/draft" hx-target="closest .thread" hx-swap="outerHTML"
+            hx-disabled-elt="this" hx-indicator="closest .thread">Draft an answer</button>
+    <span class="htmx-indicator"><span class="spinner"></span>Claude is reading the code and drafting… (a minute or so)</span>
+    {{- end}}
+  </div>
+  {{- end}}
+</div>
+{{- end}}
+
+
+{{define "thread-resolved" -}}
+<div class="thread resolved">
+  <span class="location">{{.Path}}:{{.Line}}</span> resolved
+</div>
+{{- end}}
+
+
+{{define "thread-gone" -}}
+<div class="thread"><p class="error">{{.}}</p></div>
+{{- end}}

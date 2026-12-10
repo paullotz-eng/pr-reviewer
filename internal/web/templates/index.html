@@ -10,8 +10,28 @@
 </head>
 <body>
 <aside>
-  <header><h1><img src="/favicon.svg" alt="">Open pull requests</h1><button type="button" onclick="reloadList('')">Refresh</button></header>
+  <header>
+    <h1><img src="/favicon.svg" alt="">
+      {{- if eq .View "mine"}}My pull requests{{else}}Open pull requests{{end -}}
+    </h1>
+    {{- if eq .View "review"}}
+    <button type="button" onclick="reloadList('')">Refresh</button>
+    {{- else if eq .View "mine"}}
+    <button type="button" onclick="htmx.trigger('#reload', 'reload')">Refresh</button>
+    {{- end}}
+  </header>
+  <nav class="views">
+    <a href="/"{{if eq .View "review"}} aria-current="page"{{end}}>To review</a>
+    <a href="/mine"{{if eq .View "mine"}} aria-current="page"{{end}}>My PRs</a>
+  </nav>
   {{template "usage" .Usage}}
+
+  {{- if eq .View "mine"}}
+  <div id="prs" hx-get="/mine/prs" hx-trigger="load"><p class="empty padded">Loading…</p></div>
+  <div id="reload" hidden hx-get="/mine/prs" hx-vals='{"refresh": "1"}' hx-target="#prs" hx-sync="#prs:replace"
+       hx-trigger="reload, every 60s [document.visibilityState === 'visible']"></div>
+
+  {{- else}}
   <form id="filters" class="filters" onsubmit="return false"
         hx-get="/prs" hx-target="#prs" hx-sync="this:replace"
         hx-trigger="load, change, input changed delay:150ms from:#q">
@@ -47,7 +67,14 @@
   {{/* Enter, Refresh and the minute poll refetch from GitHub; the form above only re-filters. */}}
   <div id="reload" hidden hx-get="/prs" hx-vals='{"refresh": "1"}' hx-include="#filters" hx-target="#prs" hx-sync="#filters:replace"
        hx-trigger="reload, every 60s [document.visibilityState === 'visible' && !document.querySelector('#filters [name=searched]').value]"></div>
+  {{- end}}
 </aside>
-<main id="main"><p class="empty">Pick a pull request to review it.</p></main>
+<main id="main">
+  {{- if eq .View "mine"}}
+  <p class="empty">Pick one of your pull requests to self-review it or answer its review threads.</p>
+  {{- else}}
+  <p class="empty">Pick a pull request to review it.</p>
+  {{- end}}
+</main>
 </body>
 </html>

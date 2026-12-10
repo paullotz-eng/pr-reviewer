@@ -123,10 +123,9 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie("prefs"); err == nil {
 		saved, _ = url.ParseQuery(c.Value)
 	}
-	render(w, "index.html", map[string]any{
+	s.renderPage(w, "review", map[string]any{
 		"Filter": parseFilter(saved),
 		"Dates":  dateOptions,
-		"Usage":  newUsageView(s.Usage.Get(), time.Now()),
 	})
 }
 
