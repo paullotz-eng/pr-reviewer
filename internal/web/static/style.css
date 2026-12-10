@@ -1,5 +1,7 @@
-/* GitHub's dark theme colours. */
+/* GitHub's dark and light theme colours. app.js picks one, from your last
+   choice or the system setting, and sets it as data-theme on <html>. */
 :root {
+  color-scheme: dark;
   --bg: #0d1117;
   --panel: #161b22;
   --border: #30363d;
@@ -20,6 +22,29 @@
   --purple-dim: #8957e5;
 
   --mono: ui-monospace, monospace;
+}
+
+/* The -dim colours are solid button backgrounds under white text, so they stay dark here. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --panel: #f6f8fa;
+  --border: #d0d7de;
+  --fg: #1f2328;
+  --muted: #656d76;
+  --accent: #0969da;
+
+  --red: #cf222e;
+  --orange: #bc4c00;
+  --yellow: #9a6700;
+  --yellow-bright: #7d4e00;
+  --yellow-dim: #9a6700;
+  --green: #1a7f37;
+  --green-dim: #1f883d;
+  --blue: #0969da;
+  --blue-dim: #0969da;
+  --purple: #8250df;
+  --purple-dim: #8250df;
 }
 
 
@@ -110,6 +135,14 @@ header {
   background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
+
+.header-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.theme-toggle::before { content: '☀'; }
+:root[data-theme="light"] .theme-toggle::before { content: '☾'; }
 
 h1 {
   display: flex;
@@ -986,7 +1019,6 @@ pre.diff .file { color: var(--muted); font-weight: 600; }
   font: inherit;
   font-size: 12px;
   text-transform: none;
-  color-scheme: dark;
 }
 
 .buttons {

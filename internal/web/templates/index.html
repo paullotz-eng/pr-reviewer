@@ -5,6 +5,11 @@
 <title>PR Reviewer</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="stylesheet" href="/static/style.css">
+<script>
+  // Set the theme before the page paints, so it doesn't flash dark.
+  document.documentElement.dataset.theme = localStorage.getItem('theme')
+    || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+</script>
 <script src="/static/htmx.min.js"></script>
 <script src="/static/app.js"></script>
 </head>
@@ -14,11 +19,14 @@
     <h1><img src="/favicon.svg" alt="">
       {{- if eq .View "mine"}}My pull requests{{else if eq .View "standup"}}Standup{{else}}Open pull requests{{end -}}
     </h1>
-    {{- if eq .View "review"}}
-    <button type="button" onclick="reloadList('')">Refresh</button>
-    {{- else if eq .View "mine"}}
-    <button type="button" onclick="htmx.trigger('#reload', 'reload')">Refresh</button>
-    {{- end}}
+    <span class="header-actions">
+      {{- if eq .View "review"}}
+      <button type="button" onclick="reloadList('')">Refresh</button>
+      {{- else if eq .View "mine"}}
+      <button type="button" onclick="htmx.trigger('#reload', 'reload')">Refresh</button>
+      {{- end}}
+      <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Switch between light and dark mode" aria-label="Switch between light and dark mode"></button>
+    </span>
   </header>
   <nav class="views">
     <a href="/"{{if eq .View "review"}} aria-current="page"{{end}}>To review</a>

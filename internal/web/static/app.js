@@ -4,6 +4,13 @@
 
 const filters = () => document.getElementById('filters').elements;
 
+// toggleTheme switches between light and dark mode, and remembers the choice.
+function toggleTheme() {
+  const theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = theme;
+  localStorage.setItem('theme', theme);
+}
+
 // --- PR list ---
 
 // reloadList refetches the PR list from GitHub: a search for query, or the
