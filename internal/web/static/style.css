@@ -816,7 +816,7 @@ details.rejected .comment {
 }
 
 
-/* ---------- Views: To review | My PRs ---------- */
+/* ---------- Views: To review | My PRs | Standup ---------- */
 
 nav.views {
   display: flex;
@@ -847,6 +847,15 @@ nav.views a[aria-current] {
 .meta {
   color: var(--muted);
   font-size: 12px;
+}
+
+.list-head {
+  margin: 14px 16px 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: .04em;
 }
 
 
@@ -955,3 +964,78 @@ pre.diff .file { color: var(--muted); font-weight: 600; }
   font-size: 12px;
 }
 
+
+/* ---------- Standup ---------- */
+
+.field {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.field input {
+  height: 28px;
+  padding: 0 8px;
+  background: var(--panel);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  text-transform: none;
+  color-scheme: dark;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.buttons button {
+  font-size: 12px;
+}
+
+.standup-loading {
+  display: none;
+  color: var(--muted);
+}
+
+.standup-loading.htmx-request {
+  display: block;
+}
+
+textarea.standup-text {
+  min-height: 280px;
+  margin-top: 0;
+  border-color: var(--border);
+}
+
+textarea.standup-text:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+details.activity > summary {
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+details.activity ul {
+  margin: 4px 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+details.activity h5 {
+  margin: 12px 0 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: uppercase;
+}

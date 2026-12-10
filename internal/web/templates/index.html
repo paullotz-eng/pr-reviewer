@@ -12,7 +12,7 @@
 <aside>
   <header>
     <h1><img src="/favicon.svg" alt="">
-      {{- if eq .View "mine"}}My pull requests{{else}}Open pull requests{{end -}}
+      {{- if eq .View "mine"}}My pull requests{{else if eq .View "standup"}}Standup{{else}}Open pull requests{{end -}}
     </h1>
     {{- if eq .View "review"}}
     <button type="button" onclick="reloadList('')">Refresh</button>
@@ -23,6 +23,7 @@
   <nav class="views">
     <a href="/"{{if eq .View "review"}} aria-current="page"{{end}}>To review</a>
     <a href="/mine"{{if eq .View "mine"}} aria-current="page"{{end}}>My PRs</a>
+    <a href="/standup"{{if eq .View "standup"}} aria-current="page"{{end}}>Standup</a>
   </nav>
   {{template "usage" .Usage}}
 
@@ -30,6 +31,9 @@
   <div id="prs" hx-get="/mine/prs" hx-trigger="load"><p class="empty padded">Loading…</p></div>
   <div id="reload" hidden hx-get="/mine/prs" hx-vals='{"refresh": "1"}' hx-target="#prs" hx-sync="#prs:replace"
        hx-trigger="reload, every 60s [document.visibilityState === 'visible']"></div>
+
+  {{- else if eq .View "standup"}}
+  {{template "standup-sidebar" .}}
 
   {{- else}}
   <form id="filters" class="filters" onsubmit="return false"
@@ -70,7 +74,9 @@
   {{- end}}
 </aside>
 <main id="main">
-  {{- if eq .View "mine"}}
+  {{- if eq .View "standup"}}
+  {{template "standup-main" .}}
+  {{- else if eq .View "mine"}}
   <p class="empty">Pick one of your pull requests to self-review it or answer its review threads.</p>
   {{- else}}
   <p class="empty">Pick a pull request to review it.</p>

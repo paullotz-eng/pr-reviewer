@@ -1,0 +1,96 @@
+{{/*
+  The standup view: the range in the sidebar, the note in the main pane, with
+  the activity it was written from folded away under it.
+*/}}
+
+
+{{define "standup-sidebar" -}}
+<form id="standup-form" class="filters" onsubmit="return false"
+      hx-post="/standup/note" hx-target="#standup" hx-swap="outerHTML" hx-trigger="change" hx-indicator="#standup-loading">
+  <label class="field">Activity since<input type="date" name="since" value="{{.Since}}" max="{{.Today}}" required></label>
+</form>
+<div class="filters">
+  <div class="buttons">
+    <button type="button" hx-post="/standup/note" hx-vals='{"since": "{{.Since}}"}' hx-target="#standup" hx-swap="outerHTML"
+            hx-indicator="#standup-loading" onclick="document.querySelector('#standup-form [name=since]').value = '{{.Since}}'">
+      Previous working day
+    </button>
+    {{- if not .Last.IsZero}}
+    <button type="button" hx-post="/standup/note" hx-vals='{"since": "{{.Last.Format "2006-01-02T15:04:05Z07:00"}}"}' hx-target="#standup" hx-swap="outerHTML"
+            hx-indicator="#standup-loading" title="Since the note written {{.Last.Format "Mon 2 Jan 15:04"}}">
+      Since last standup
+    </button>
+    {{- end}}
+  </div>
+</div>
+{{- with .Recent}}
+<h5 class="list-head">Recent notes</h5>
+{{- range .}}
+<div class="pr" hx-post="/standup/note" hx-vals='{"since": "{{.Since.Format "2006-01-02T15:04:05Z07:00"}}"}' hx-target="#standup" hx-swap="outerHTML"
+     hx-indicator="#standup-loading">
+  <div class="title">Since {{.Since.Format "Mon 2 Jan 15:04"}}</div>
+  <div class="meta"><span>{{plural (len .Activity) "item"}} · written {{ago .Generated}}</span></div>
+</div>
+{{- end}}
+{{- end}}
+{{- end}}
+
+
+{{define "standup-main" -}}
+<p id="standup-loading" class="standup-loading"><span class="spinner"></span>Collecting your GitHub activity and writing the note…</p>
+<div id="standup" hx-post="/standup/note" hx-trigger="load" hx-vals='{"since": "{{.Since}}"}' hx-swap="outerHTML" hx-indicator="#standup-loading"></div>
+{{- end}}
+
+
+{{define "standup-error" -}}
+<section id="standup"><p class="error">{{.}}</p></section>
+{{- end}}
+
+
+{{define "standup" -}}
+<section id="standup">
+  <div class="pr-header">
+    <h2>Standup</h2>
+    Activity since {{.Since.Format "Mon 2 Jan 15:04"}} · written {{ago .Generated}}
+  </div>
+  {{- range .Warnings}}
+  <div class="warn">{{.}}</div>
+  {{- end}}
+
+  <div class="summary">
+    <textarea id="standup-text" class="edit standup-text" aria-label="Standup note" spellcheck="false">{{.Text}}</textarea>
+    <div class="actions">
+      <button type="button" class="primary" onclick="copyText(this, document.getElementById('standup-text'))">Copy</button>
+      <button type="button" hx-post="/standup/note" hx-vals='{"since": "{{.Since.Format "2006-01-02T15:04:05Z07:00"}}", "force": "1"}'
+              hx-target="#standup" hx-swap="outerHTML" hx-indicator="#standup-loading" hx-disabled-elt="this">Regenerate</button>
+      <span class="meta">Edits here are for copying only. Nothing is posted.</span>
+    </div>
+  </div>
+
+  <details class="more activity">
+    <summary>Activity the note was written from: {{plural (len .Activity) "item"}}, {{plural (len .Open) "open PR"}}</summary>
+    <ul>
+      {{- range .Activity}}
+      <li>
+        <a href="{{.URL}}" target="_blank">{{.Name}}</a> {{.Title}} <span class="meta">{{.Kind}}{{with .State}} · {{.}}{{end}}</span>
+        <ul>
+          {{- range .Actions}}
+          <li><span class="meta">{{.Time.Local.Format "Mon 15:04"}}</span> {{.What}}{{if gt .Count 1}} ×{{.Count}}{{end}}{{with .Detail}}: “{{.}}”{{end}}</li>
+          {{- end}}
+        </ul>
+      </li>
+      {{- else}}
+      <li class="meta">No GitHub activity in this range.</li>
+      {{- end}}
+    </ul>
+    <h5>Your open PRs</h5>
+    <ul>
+      {{- range .Open}}
+      <li><a href="{{.URL}}" target="_blank">{{.Key}}</a> {{.Title}} <span class="meta">{{openState .}}</span></li>
+      {{- else}}
+      <li class="meta">None.</li>
+      {{- end}}
+    </ul>
+  </details>
+</section>
+{{- end}}

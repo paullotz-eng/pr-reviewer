@@ -22,6 +22,7 @@ import (
 	"pr-reviewer/internal/claude"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/standup"
 	"pr-reviewer/internal/uitest"
 	"pr-reviewer/internal/watch"
 	"pr-reviewer/internal/web"
@@ -54,6 +55,12 @@ func main() {
 	dataDir := filepath.Dir(s.store)
 	reviewer := review.NewReviewer(opts, s.store)
 	drafter := review.NewDrafter(opts, filepath.Join(dataDir, "drafts.json"))
+	standups := standup.NewNotes(standup.Options{
+		Claude: &claude.Client{Model: s.standupModel, Usage: usage},
+		Me:     me,
+		Repo:   s.repo,
+		Org:    org,
+	}, filepath.Join(dataDir, "standups.json"))
 
 	if s.watch > 0 && len(members) > 0 {
 		w := &watch.Watcher{
@@ -93,6 +100,7 @@ func main() {
 		Usage:    usage,
 		Reviewer: reviewer,
 		Drafter:  drafter,
+		Standups: standups,
 		UITest:   tester,
 		Favicon:  avatarSVG,
 	}

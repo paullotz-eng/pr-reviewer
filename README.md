@@ -4,8 +4,9 @@
 
 Local web app: list open PRs → click one → Claude reviews it → edit the suggested
 [Conventional Comments](https://conventionalcomments.org), then post them one by
-one or submit them together as a GitHub review with a verdict. A second view,
-**My PRs**, covers your own work: self-review, and answering review threads.
+one or submit them together as a GitHub review with a verdict. Two more views
+cover your own work: **My PRs** (self-review, and answering review threads) and
+**Standup** (a note of what you did since the previous working day).
 
 Requires `gh` (authenticated) and `claude` on your PATH. No Go dependencies: the
 frontend is Go templates in `internal/web/`, swapped in by [htmx](https://htmx.org)
@@ -102,6 +103,21 @@ ui-test-notes = /path/to/ui-test-notes.md
   shows when someone commented after the draft. The instructions are in
   `internal/review/address.md`.
 
+- **Standup:** collects your GitHub activity since the start of the previous
+  working day (Monday looks back to Friday) from your events (pushes, PRs
+  opened, merged or closed, reviews, comments) and PR searches (authored, and
+  reviewed by you) within `-repo`, or else the team's org. Pushes are folded
+  into their PR and repeats are counted. A cheap model (`-standup-model`,
+  default `haiku`) writes a plain-text note: Yesterday by PR or issue, Today
+  (a guess from your open PRs and drafts) and Blockers (PRs waiting for review
+  for 2+ days, changes requested). Edit and copy it; nothing is posted. The
+  activity it was written from is listed under it. Pick another start date, or
+  "since last standup". Notes are cached per start date for 30 days;
+  **Regenerate** writes a fresh one. GitHub's events API only returns your last
+  300 events of the last 90 days, and can lag by minutes to hours; searches fill
+  in what it misses, and a warning shows when the range was cut. The
+  instructions are in `internal/standup/prompt.md`.
+
 - **Comment format:** matches the [Pullpo Conventional Comments extension](https://github.com/pullpo-io/conventional-comments)
   the team uses, so posted comments look the same as hand-written ones and the
   extension recognises them: its badge style by default, or
@@ -117,8 +133,8 @@ ui-test-notes = /path/to/ui-test-notes.md
 - Comments with a file/line go inline on the reviewed commit. If GitHub rejects
   the line, a single comment falls back to a normal PR comment ending in
   `file:line`. In a review it goes into the review body.
-- Reviews and posted state are saved to disk (`-store`; thread drafts go
-  next to it). "Re-run review" forces a fresh review. A
+- Reviews and posted state are saved to disk (`-store`; thread drafts and
+  standup notes go next to it). "Re-run review" forces a fresh review. A
   warning shows when commits were pushed after the review.
 - **Stopping:** Ctrl-C stops running reviews cleanly, ending their `claude`
   process and removing their checkout. Checkouts left behind by a hard kill
@@ -136,10 +152,13 @@ internal/claude/       running the claude CLI, and the plan usage it reports
 internal/review/       reviewing a PR: prompts, challenger, comment format,
                        checkout of the PR head, stored reviews; drafting
                        answers to review threads on your own PRs
+internal/standup/      the standup note: working-day range, grouping your
+                       activity, prompt, stored notes
 internal/watch/        auto-reviewing new team PRs
 internal/uitest/       testing a PR in a browser on your local stack
 internal/web/          the web UI: handlers, templates/, static/ (CSS, JS, htmx)
 ```
 
-`github` and `claude` don't depend on the rest; `review` and `uitest` build
-on them, and `watch` and `web` build on `review`; `web` also uses `uitest`.
+`github` and `claude` don't depend on the rest; `review`, `uitest` and
+`standup` build on them, and `watch` and `web` build on `review`; `web` also
+uses `uitest` and `standup`.

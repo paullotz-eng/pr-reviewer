@@ -12,6 +12,7 @@ import (
 
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/standup"
 )
 
 func newTestServer(t *testing.T) *Server {
@@ -23,6 +24,7 @@ func newTestServer(t *testing.T) *Server {
 		Me:       "me",
 		Reviewer: review.NewReviewer(review.Options{}, filepath.Join(dir, "reviews.json")),
 		Drafter:  review.NewDrafter(review.Options{}, filepath.Join(dir, "drafts.json")),
+		Standups: standup.NewNotes(standup.Options{}, filepath.Join(dir, "standups.json")),
 	}
 }
 

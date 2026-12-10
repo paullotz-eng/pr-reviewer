@@ -22,12 +22,13 @@ import (
 	"pr-reviewer/internal/claude"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/standup"
 	"pr-reviewer/internal/uitest"
 )
 
 // This file has the server and its routes; list.go the PR list in the
 // sidebar; review.go the review pane; uitest.go the UI test section; mine.go
-// your own PRs and their review threads.
+// your own PRs and their review threads; standup.go the standup note.
 
 var (
 	//go:embed templates
@@ -48,8 +49,9 @@ type Server struct {
 	Usage    *claude.UsageTracker
 	Reviewer *review.Reviewer
 	Drafter  *review.Drafter // drafts answers to review threads on your PRs
-	UITest   *uitest.Tester  // tests PRs on the local stack (nil = off)
-	Favicon  []byte          // SVG
+	Standups *standup.Notes
+	UITest   *uitest.Tester // tests PRs on the local stack (nil = off)
+	Favicon  []byte         // SVG
 
 	mu    sync.Mutex
 	lists map[string][]github.PR // PR lists by GitHub search query ("" = the default list)
@@ -72,6 +74,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /prs", s.handlePRs)
 	mux.HandleFunc("GET /mine", s.handleMine)
 	mux.HandleFunc("GET /mine/prs", s.handleMinePRs)
+	mux.HandleFunc("GET /standup", s.handleStandup)
+	mux.HandleFunc("POST /standup/note", s.handleStandupNote)
 
 	mux.HandleFunc("GET /pr/{owner}/{name}/{n}", s.handlePR)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/review", s.handleReview)
@@ -131,8 +135,8 @@ func render(w http.ResponseWriter, name string, data any) {
 	w.Write(buf.Bytes())
 }
 
-// renderPage renders the whole page for a view: "review" (PRs to review) or
-// "mine".
+// renderPage renders the whole page for a view: "review" (PRs to review),
+// "mine" or "standup".
 func (s *Server) renderPage(w http.ResponseWriter, view string, data map[string]any) {
 	page := map[string]any{"View": view, "Usage": newUsageView(s.Usage.Get(), time.Now())}
 	maps.Copy(page, data)
@@ -154,6 +158,7 @@ var templateFuncs = template.FuncMap{
 	"challengeReason":  func(s string) string { _, reason, _ := strings.Cut(s, ": "); return reason },
 	"short":            func(sha string) string { return sha[:min(7, len(sha))] },
 	"diffLines":        diffLines,
+	"openState":        func(pr github.MyPR) string { return standup.OpenState(pr, time.Now()) },
 	"plural": func(n int, word string) string {
 		if n == 1 {
 			return "1 " + word

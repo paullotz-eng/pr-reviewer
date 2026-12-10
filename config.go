@@ -18,6 +18,7 @@ type settings struct {
 	repo            string
 	limit           int
 	model           string
+	standupModel    string
 	team            string
 	clones          string
 	conventions     string
@@ -44,6 +45,8 @@ func parseSettings() settings {
 		"number of PRs to list")
 	flag.StringVar(&s.model, "model", "",
 		"claude model to review with (default: claude CLI default)")
+	flag.StringVar(&s.standupModel, "standup-model", "haiku",
+		"claude model that writes the standup note")
 	flag.StringVar(&s.team, "team", "",
 		"org/team-slug whose PRs get a team tag and are reviewed automatically")
 	flag.StringVar(&s.clones, "clones", filepath.Join(home, "Code"),
