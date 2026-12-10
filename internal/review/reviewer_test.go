@@ -6,7 +6,7 @@ import (
 )
 
 func TestRunnerDedupes(t *testing.T) {
-	r := &runner{running: map[string]*call{}}
+	r := newRunner[*Review]()
 	release, calls := make(chan struct{}), 0
 	done := make(chan *Review)
 	go func() {

@@ -15,12 +15,12 @@ import (
 type Reviewer struct {
 	opts  Options
 	store *store
-	runs  *runner
+	runs  *runner[*Review]
 }
 
 // NewReviewer returns a reviewer that keeps reviews in the file at storePath.
 func NewReviewer(opts Options, storePath string) *Reviewer {
-	return &Reviewer{opts: opts, store: loadStore(storePath), runs: newRunner()}
+	return &Reviewer{opts: opts, store: loadStore(storePath), runs: newRunner[*Review]()}
 }
 
 // Review runs a review of a PR (or waits for the one already running) and
@@ -100,49 +100,49 @@ func status(rev *Review, running bool) (text, kind string) {
 	}
 }
 
-// runner makes sure a PR is reviewed only once at a time: a second request for
-// the same PR waits for the running review instead of starting another.
-type runner struct {
+// runner makes sure a job runs only once at a time per key: a second request
+// for the same PR (or thread) waits for the running job instead of starting another.
+type runner[T any] struct {
 	mu      sync.Mutex
-	running map[string]*call // by github.Key
+	running map[string]*call[T]
 }
 
-type call struct {
+type call[T any] struct {
 	done chan struct{}
-	rev  *Review
+	res  T
 	err  error
 }
 
-func newRunner() *runner { return &runner{running: map[string]*call{}} }
+func newRunner[T any]() *runner[T] { return &runner[T]{running: map[string]*call[T]{}} }
 
-func (r *runner) do(key string, fn func() (*Review, error)) (*Review, error) {
+func (r *runner[T]) do(key string, fn func() (T, error)) (T, error) {
 	r.mu.Lock()
 	if c, ok := r.running[key]; ok {
 		r.mu.Unlock()
 		<-c.done
-		return c.rev, c.err
+		return c.res, c.err
 	}
-	c := &call{done: make(chan struct{})}
+	c := &call[T]{done: make(chan struct{})}
 	r.running[key] = c
 	r.mu.Unlock()
 
-	c.rev, c.err = fn()
+	c.res, c.err = fn()
 
 	r.mu.Lock()
 	delete(r.running, key)
 	r.mu.Unlock()
 	close(c.done)
-	return c.rev, c.err
+	return c.res, c.err
 }
 
-func (r *runner) isRunning(key string) bool {
+func (r *runner[T]) isRunning(key string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.running[key] != nil
 }
 
 // wait blocks until no review is running, or the timeout passes.
-func (r *runner) wait(timeout time.Duration) {
+func (r *runner[T]) wait(timeout time.Duration) {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
 		r.mu.Lock()
