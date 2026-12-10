@@ -32,7 +32,6 @@ var dateOptions = []struct {
 type listItem struct {
 	github.PR
 	Team bool // author is in your team
-	Mine bool // author is you
 
 	// Review status: Status is the text, StatusKind picks the colour. Empty when not reviewed.
 	Status     string
@@ -87,7 +86,7 @@ func (f listFilter) apply(prs []listItem, now time.Time) []listItem {
 
 	var matches []listItem
 	for _, pr := range prs {
-		if f.TeamOnly && !pr.Team && !pr.Mine {
+		if f.TeamOnly && !pr.Team {
 			continue
 		}
 		if !within(pr.CreatedAt, f.Created) || !within(pr.UpdatedAt, f.Updated) {
@@ -145,10 +144,15 @@ func (s *Server) handlePRs(w http.ResponseWriter, r *http.Request) {
 		render(w, "error", err.Error())
 		return
 	}
-	items := make([]listItem, len(prs))
-	for i, pr := range prs {
-		items[i] = listItem{PR: pr, Mine: pr.Author == s.Me, Team: s.Members[pr.Author]}
-		items[i].Status, items[i].StatusKind = s.Reviewer.Status(pr.Key())
+	// Your own PRs are in My PRs, not here.
+	var items []listItem
+	for _, pr := range prs {
+		if s.Me != "" && pr.Author == s.Me {
+			continue
+		}
+		item := listItem{PR: pr, Team: s.Members[pr.Author]}
+		item.Status, item.StatusKind = s.Reviewer.Status(pr.Key())
+		items = append(items, item)
 	}
 	render(w, "prs", map[string]any{
 		"PRs":   f.apply(items, time.Now()),

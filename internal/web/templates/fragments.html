@@ -42,8 +42,7 @@
      hx-target="#main">
   <div class="title">
     {{.Title}}
-    {{- if .Mine}}<span class="tag you">you</span>
-    {{- else if .Team}}<span class="tag team">team</span>{{end}}
+    {{- if .Team}}<span class="tag team">team</span>{{end}}
     {{- if .IsDraft}}<span class="draft">draft</span>{{end}}
   </div>
   <div class="meta">

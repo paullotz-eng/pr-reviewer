@@ -3,6 +3,7 @@ package web
 import (
 	"net/url"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ func TestListFilter(t *testing.T) {
 	prs := []listItem{
 		{PR: pr("acme/shop", 1, "Fix cart", "ann", 40, 1), Team: true},
 		{PR: pr("acme/shop", 2, "Add search", "bob", 3, 2)},
-		{PR: pr("acme/api", 3, "Bump deps", "me", 10, 10), Mine: true},
+		{PR: pr("acme/api", 3, "Bump deps", "cy", 10, 10)},
 	}
 	numbers := func(f listFilter) (out []int) {
 		for _, pr := range f.apply(prs, now) {
@@ -36,7 +37,7 @@ func TestListFilter(t *testing.T) {
 		{"created within 7 days", "created=7", []int{2}},
 		{"updated within 7 days", "updated=7", []int{1, 2}},
 		{"both", "created=30&updated=7", []int{2}},
-		{"team only keeps yours too", "team=1", []int{1, 3}},
+		{"team only", "team=1", []int{1}},
 		{"text filter", "q=SHOP+bob", []int{2}},
 		{"no text filter on GitHub results", "q=zzz&searched=zzz", []int{1, 2, 3}},
 	}
@@ -48,5 +49,19 @@ func TestListFilter(t *testing.T) {
 	}
 	if prs[0].Number != 1 || prs[1].Number != 2 {
 		t.Error("apply reordered its input")
+	}
+}
+
+// Your own PRs are in My PRs, so To review leaves them out.
+func TestListLeavesOutYourPRs(t *testing.T) {
+	s := newTestServer(t)
+	s.lists = map[string][]github.PR{"": {
+		{Repo: "acme/shop", Number: 1, Title: "Mine", Author: "me"},
+		{Repo: "acme/shop", Number: 2, Title: "Theirs", Author: "ann"},
+	}}
+	body := get(t, s, "GET", "/prs", nil)
+	contains(t, "list", body, "Theirs", "1 pull request")
+	if strings.Contains(body, "Mine") {
+		t.Error("To review lists your own PR")
 	}
 }
