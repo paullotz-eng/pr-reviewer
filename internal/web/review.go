@@ -44,6 +44,7 @@ func (p prRef) githubURL() string { return github.URL(p.Repo, p.Number) }
 type reviewView struct {
 	Base     string // the PR's URL in this app
 	Ref      string // owner/name#n
+	URL      string // the PR on GitHub
 	Rev      *review.Review
 	Outdated bool // new commits were pushed after the review
 	Comments []commentView
@@ -91,6 +92,7 @@ func (s *Server) renderReview(w http.ResponseWriter, pr prRef, rev *review.Revie
 	v := reviewView{
 		Base:     pr.path(),
 		Ref:      pr.key(),
+		URL:      pr.githubURL(),
 		Rev:      rev,
 		Outdated: outdated,
 		Event:    strings.ToUpper(rev.Verdict),

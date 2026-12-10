@@ -104,7 +104,7 @@ function copyForAgent(button) {
     .map((card, i) => `${i + 1}. ${card.dataset.location}\n${card.querySelector('textarea.edit').value.trim()}`);
   if (items.length === 0) return;
 
-  const text = `Address these review comments on ${button.dataset.pr}. ` +
+  const text = `Address these review comments on ${button.dataset.pr} (${button.dataset.url}). ` +
     'Check each against the code first, and tell me if one is wrong instead of applying it.\n\n' +
     items.join('\n\n') + '\n';
   copyText(button, { value: text });

@@ -78,7 +78,7 @@ func TestMyPRs(t *testing.T) {
 	rev := s.Reviewer.Stored("acme/shop#1")
 	s.renderReview(w, prRef{Repo: "acme/shop", Number: 1}, rev, false)
 	own := w.Body.String()
-	contains(t, "own review", own, "Self-review", `data-pr="acme/shop#1"`, "copyForAgent(this)",
+	contains(t, "own review", own, "Self-review", `data-pr="acme/shop#1"`, `data-url="https://github.com/acme/shop/pull/1"`, "copyForAgent(this)",
 		`data-location="general"`, "issue(blocking): s</textarea>")
 	for _, unwanted := range []string{"Request changes", `name="event"`, "Post now", "Submit review"} {
 		if strings.Contains(own, unwanted) {

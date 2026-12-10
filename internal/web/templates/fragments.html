@@ -273,7 +273,7 @@
   {{- if .Own}}
   <div class="submit">
     <div class="row">
-      <button type="button" class="primary" data-pr="{{.Ref}}" onclick="copyForAgent(this)">Copy <span class="count">{{plural .Picked "comment"}}</span> for your agent</button>
+      <button type="button" class="primary" data-pr="{{.Ref}}" data-url="{{.URL}}" onclick="copyForAgent(this)">Copy <span class="count">{{plural .Picked "comment"}}</span> for your agent</button>
     </div>
   </div>
   {{- else}}
