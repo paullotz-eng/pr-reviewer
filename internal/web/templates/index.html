@@ -86,6 +86,8 @@
   {{template "standup-main" .}}
   {{- else if eq .View "mine"}}
   <p class="empty">Pick one of your pull requests to self-review it or answer its review threads.</p>
+  {{- else if .Open}}
+  <div hx-get="{{.Open}}" hx-trigger="load" hx-target="#main" hx-swap="innerHTML"></div>
   {{- else}}
   <p class="empty">Pick a pull request to review it.</p>
   {{- end}}

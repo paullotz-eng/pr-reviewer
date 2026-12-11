@@ -117,7 +117,10 @@ func containsAll(s string, terms []string) bool {
 	return true
 }
 
-func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) { s.index(w, r, "") }
+
+// index renders the app. open is a PR page to load into the main pane ("" = none).
+func (s *Server) index(w http.ResponseWriter, r *http.Request, open string) {
 	var saved url.Values
 	if c, err := r.Cookie("prefs"); err == nil {
 		saved, _ = url.ParseQuery(c.Value)
@@ -125,6 +128,7 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, "review", map[string]any{
 		"Filter": parseFilter(saved),
 		"Dates":  dateOptions,
+		"Open":   open,
 	})
 }
 

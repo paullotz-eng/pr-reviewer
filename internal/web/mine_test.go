@@ -35,6 +35,7 @@ func newTestServer(t *testing.T) *Server {
 func get(t *testing.T, s *Server, method, path string, form url.Values) string {
 	t.Helper()
 	req := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
+	req.Header.Set("HX-Request", "true") // as htmx sends it
 	if form != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
@@ -68,6 +69,11 @@ func TestMyPRs(t *testing.T) {
 	contains(t, "page", get(t, s, "GET", "/mine", nil), `href="/mine" aria-current="page"`, `hx-get="/mine/prs"`, "toggleTheme()")
 	contains(t, "list", get(t, s, "GET", "/mine/prs", nil),
 		"&lt;script&gt;", "changes requested", "2 open threads", "1 blocking", `<span class="draft">draft</span>`)
+
+	// Opened directly, not by htmx: the whole app, loading the PR.
+	page := httptest.NewRecorder()
+	s.routes().ServeHTTP(page, httptest.NewRequest("GET", "/pr/acme/shop/2", nil))
+	contains(t, "direct link", page.Body.String(), "<!doctype html>", `hx-get="/pr/acme/shop/2" hx-trigger="load"`)
 
 	// Your own PR, not reviewed yet: threads load, the review waits for a click.
 	body := get(t, s, "GET", "/pr/acme/shop/2", nil)

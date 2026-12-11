@@ -136,6 +136,11 @@ func (s *Server) handlePR(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	// Opened directly (a bookmark, a link to share): the whole app, with this PR.
+	if r.Header.Get("HX-Request") != "true" {
+		s.index(w, r, r.URL.RequestURI())
+		return
+	}
 	render(w, "pr", map[string]any{
 		"PR":       s.cachedPR(pr),
 		"Base":     pr.path(),
