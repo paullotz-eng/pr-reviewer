@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"pr-reviewer/internal/uitest"
+
+	"pr-reviewer/internal/db"
 )
 
 // The UI test section renders a stored report, escaped, and only for the
@@ -31,8 +33,10 @@ func TestUITestSection(t *testing.T) {
 		           {"check": "c2", "expected": "e", "observed": "e", "result": "pass", "details": ""}],
 		"testSteps": ["Open Courts"], "cleanup": "restored", "observations": ""}}`
 	os.WriteFile(store, []byte(report), 0o600)
+	d := db.MustOpen(filepath.Join(t.TempDir(), "test.db"))
+	db.NewTable[uitest.Result](d, "uitests").Import(store, "")
 
-	tester, err := uitest.New(context.Background(), uitest.Options{URL: "https://local.test", Dir: dir}, store)
+	tester, err := uitest.New(context.Background(), uitest.Options{URL: "https://local.test", Dir: dir}, d, t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

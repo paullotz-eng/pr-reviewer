@@ -10,6 +10,8 @@ import (
 	"pr-reviewer/internal/claude"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/review"
+
+	"pr-reviewer/internal/db"
 )
 
 func TestGuard(t *testing.T) {
@@ -46,7 +48,7 @@ func TestGuard(t *testing.T) {
 
 // Every template renders, and escapes what it shows.
 func TestTemplates(t *testing.T) {
-	s := &Server{Reviewer: review.NewReviewer(review.Options{}, t.TempDir()+"/reviews.json")}
+	s := &Server{Reviewer: review.NewReviewer(review.Options{}, db.MustOpen(t.TempDir()+"/test.db"))}
 	pr := prRef{Repo: "acme/shop", Number: 1}
 	now := time.Now()
 

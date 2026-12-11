@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"pr-reviewer/internal/github"
+
+	"pr-reviewer/internal/db"
 )
 
 func TestFileDiff(t *testing.T) {
@@ -40,13 +42,13 @@ func TestThreadPrompt(t *testing.T) {
 }
 
 func TestDrafterStore(t *testing.T) {
-	path := t.TempDir() + "/drafts.json"
-	d := NewDrafter(Options{}, path)
+	store := db.MustOpen(t.TempDir() + "/test.db")
+	d := NewDrafter(Options{}, store)
 	d.update("T1", func(*Draft) *Draft { return &Draft{Verdict: "agree", Reply: "draft"} })
 	d.MarkReplied("T1", "edited", "https://example.test/r1")
 	d.MarkResolved("T2")
 
-	d = NewDrafter(Options{}, path)
+	d = NewDrafter(Options{}, store)
 	if got := d.Stored("T1"); got == nil || got.Verdict != "agree" || got.Reply != "edited" || got.ReplyURL == "" {
 		t.Errorf("T1 = %+v", got)
 	}

@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"log"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
+
+	"pr-reviewer/internal/db"
 )
 
 // UsageWindow is one Claude plan limit window, as reported by the claude CLI.
@@ -27,15 +28,18 @@ type Usage struct {
 // it is known again after a restart.
 type UsageTracker struct {
 	mu    sync.Mutex
-	path  string
+	table *db.Table[Usage]
 	usage Usage
 }
 
-// LoadUsage returns a tracker that persists to path, with the usage saved there.
-func LoadUsage(path string) *UsageTracker {
-	t := &UsageTracker{path: path}
-	if b, err := os.ReadFile(path); err == nil {
-		json.Unmarshal(b, &t.usage)
+// UsageKey is the usage table's only row.
+const UsageKey = "latest"
+
+// LoadUsage returns a tracker that persists to d, with the usage saved there.
+func LoadUsage(d *db.DB) *UsageTracker {
+	t := &UsageTracker{table: db.NewTable[Usage](d, "usage")}
+	if u := t.table.All()[UsageKey]; u != nil {
+		t.usage = *u
 	}
 	return t
 }
@@ -90,8 +94,6 @@ func (t *UsageTracker) record(lines [][]byte) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.usage = Usage{Windows: latest, Updated: time.Now()}
-	if b, err := json.Marshal(t.usage); err == nil {
-		os.MkdirAll(filepath.Dir(t.path), 0o755)
-		os.WriteFile(t.path, b, 0o644)
-	}
+	u := t.usage
+	t.table.Put(UsageKey, &u)
 }

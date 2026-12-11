@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"pr-reviewer/internal/standup"
+
+	"pr-reviewer/internal/db"
 )
 
 func TestStandupPage(t *testing.T) {
@@ -26,7 +28,9 @@ func TestStandupPage(t *testing.T) {
 	notes, _ := json.Marshal(map[string]*standup.Note{standup.Key(since): note})
 	path := filepath.Join(t.TempDir(), "standups.json")
 	os.WriteFile(path, notes, 0o600)
-	s.Standups = standup.NewNotes(standup.Options{}, path)
+	d := db.MustOpen(filepath.Join(t.TempDir(), "test.db"))
+	db.NewTable[standup.Note](d, "standups").Import(path, "")
+	s.Standups = standup.NewNotes(standup.Options{}, d)
 	contains(t, "stored note", get(t, s, "POST", "/standup/note", url.Values{"since": {"2026-12-04"}}),
 		"Yesterday\n- #1 &lt;b&gt;Cart&lt;/b&gt; - merged\n\nToday (guess)\n- none", "acme/shop#1", "pushed ×3", "my PR · merged",
 		"some activity is missing", "Regenerate", "Copy", "1 item, 0 open PRs")

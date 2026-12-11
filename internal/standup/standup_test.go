@@ -2,7 +2,6 @@ package standup
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +9,8 @@ import (
 	"time"
 
 	"pr-reviewer/internal/github"
+
+	"pr-reviewer/internal/db"
 )
 
 func TestPreviousWorkday(t *testing.T) {
@@ -137,15 +138,16 @@ func TestDescribe(t *testing.T) {
 
 // Notes survive a restart, and "since last standup" is the last one written before today.
 func TestNotesStore(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "standups.json")
+	d := db.MustOpen(filepath.Join(t.TempDir(), "test.db"))
 	mon := time.Date(2026, 12, 7, 9, 0, 0, 0, time.Local)
 	fri := PreviousWorkday(mon)
-	s := NewNotes(Options{}, path)
-	s.notes[Key(fri)] = &Note{Since: fri, Generated: mon, Yesterday: []string{"x"}}
-	s.notes["old"] = &Note{Generated: mon.Add(-40 * 24 * time.Hour)}
-	s.save(mon)
+	s := NewNotes(Options{}, d)
+	s.table.Put(Key(fri), &Note{Since: fri, Generated: mon, Yesterday: []string{"x"}})
+	s.table.Put("old", &Note{Generated: mon.Add(-40 * 24 * time.Hour)})
+	s = NewNotes(Options{}, d)
+	s.prune(mon)
 
-	s = NewNotes(Options{}, path)
+	s = NewNotes(Options{}, d)
 	if n := s.Get(fri); n == nil || n.Yesterday[0] != "x" {
 		t.Fatalf("stored note = %+v", n)
 	}
@@ -157,8 +159,5 @@ func TestNotesStore(t *testing.T) {
 	}
 	if got := s.Last(mon); !got.IsZero() {
 		t.Errorf("Last before the only note = %s", got)
-	}
-	if _, err := os.Stat(path); err != nil {
-		t.Error(err)
 	}
 }

@@ -55,8 +55,8 @@ func parseSettings() settings {
 		"path, inside the PR's repo, of a frontend conventions doc to check frontend PRs against")
 	flag.StringVar(&s.conventionsFile, "conventions-file", "",
 		"local conventions doc, used if the PR's repo has none at -conventions")
-	flag.StringVar(&s.store, "store", filepath.Join(cacheDir, "pr-reviewer", "reviews.json"),
-		"file that keeps reviews across restarts")
+	flag.StringVar(&s.store, "store", filepath.Join(cacheDir, "pr-reviewer", "pr-reviewer.db"),
+		"SQLite database that keeps reviews, drafts, standup notes, UI test reports and plan usage across restarts")
 	flag.BoolVar(&s.noOpen, "no-open", false,
 		"don't open the browser")
 	flag.StringVar(&s.ccStyle, "cc-style", "badge",

@@ -9,13 +9,13 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
 )
 
@@ -61,29 +61,24 @@ type Options struct {
 	Org    string // only this org's activity ("" = all)
 }
 
-// Notes writes standup notes and keeps them on disk, by the start of the
+// Notes writes standup notes and keeps them in the database, by the start of the
 // range they cover, so reopening one is instant.
 type Notes struct {
-	opts Options
-	path string
-	gen  sync.Mutex // one note at a time
+	opts  Options
+	table *db.Table[Note]
+	gen   sync.Mutex // one note at a time
 
 	mu    sync.Mutex
 	notes map[string]*Note // by Key(since)
 }
 
-// keep is how long notes are kept on disk.
+// keep is how long notes are kept.
 const keep = 30 * 24 * time.Hour
 
-// NewNotes returns notes kept in the file at path.
-func NewNotes(opts Options, path string) *Notes {
-	s := &Notes{opts: opts, path: path, notes: map[string]*Note{}}
-	if b, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(b, &s.notes); err != nil {
-			log.Printf("ignoring corrupt %s: %v", path, err)
-		}
-	}
-	return s
+// NewNotes returns notes kept in d.
+func NewNotes(opts Options, d *db.DB) *Notes {
+	t := db.NewTable[Note](d, "standups")
+	return &Notes{opts: opts, table: t, notes: t.All()}
 }
 
 // Key identifies the note covering activity since a time.
@@ -163,7 +158,8 @@ func (s *Notes) Generate(ctx context.Context, since time.Time) (*Note, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.notes[Key(since)] = n
-	s.save(now)
+	s.table.Put(Key(since), n)
+	s.prune(now)
 	return n, nil
 }
 
@@ -198,20 +194,13 @@ func (s *Notes) collect(ctx context.Context, since time.Time) (src sources, warn
 	return src, warnings, nil
 }
 
-// save writes the notes to disk, dropping old ones. The caller holds s.mu.
-func (s *Notes) save(now time.Time) {
+// prune drops notes older than keep. The caller holds s.mu.
+func (s *Notes) prune(now time.Time) {
 	for key, n := range s.notes {
 		if now.Sub(n.Generated) > keep {
 			delete(s.notes, key)
+			s.table.Delete(key)
 		}
-	}
-	b, _ := json.Marshal(s.notes)
-	err := os.MkdirAll(filepath.Dir(s.path), 0o700)
-	if err == nil {
-		err = os.WriteFile(s.path, b, 0o600)
-	}
-	if err != nil {
-		log.Printf("saving standups: %v", err)
 	}
 }
 

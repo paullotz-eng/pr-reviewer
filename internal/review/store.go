@@ -1,29 +1,22 @@
 package review
 
 import (
-	"encoding/json"
-	"log"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
+
+	"pr-reviewer/internal/db"
 )
 
-// store keeps the latest review per PR and persists it to disk.
+// store keeps the latest review per PR, in memory and in the database.
 type store struct {
 	mu      sync.Mutex
-	path    string
+	table   *db.Table[Review]
 	reviews map[string]*Review // by github.Key
 }
 
-func loadStore(path string) *store {
-	s := &store{path: path, reviews: map[string]*Review{}}
-	if b, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(b, &s.reviews); err != nil {
-			log.Printf("ignoring corrupt %s: %v", path, err)
-		}
-	}
-	return s
+func loadStore(d *db.DB) *store {
+	t := db.NewTable[Review](d, "reviews")
+	return &store{table: t, reviews: t.All()}
 }
 
 // get returns a copy, so callers can read it without holding the lock.
@@ -43,7 +36,7 @@ func (s *store) put(key string, r *Review) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reviews[key] = r
-	s.save()
+	s.table.Put(key, r)
 }
 
 // markPosted records the posted (possibly edited) bodies, by comment index,
@@ -61,17 +54,5 @@ func (s *store) markPosted(key string, bodies map[int]string, url string) {
 			r.Comments[i].PostedURL = url
 		}
 	}
-	s.save()
-}
-
-// save writes the reviews to disk. The caller holds s.mu.
-func (s *store) save() {
-	b, _ := json.Marshal(s.reviews)
-	err := os.MkdirAll(filepath.Dir(s.path), 0o700)
-	if err == nil {
-		err = os.WriteFile(s.path, b, 0o600)
-	}
-	if err != nil {
-		log.Printf("saving reviews: %v", err)
-	}
+	s.table.Put(key, r)
 }

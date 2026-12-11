@@ -8,7 +8,8 @@ one or submit them together as a GitHub review with a verdict. Two more views
 cover your own work: **My PRs** (self-review, and answering review threads) and
 **Standup** (a note of what you did since the previous working day).
 
-Requires `gh` (authenticated) and `claude` on your PATH. No Go dependencies: the
+Requires `gh` (authenticated) and `claude` on your PATH. The one Go dependency is
+[modernc.org/sqlite](https://modernc.org/sqlite) (pure Go, so no cgo). The
 frontend is Go templates in `internal/web/`, swapped in by [htmx](https://htmx.org)
 (vendored and embedded in the binary).
 
@@ -133,8 +134,13 @@ ui-test-notes = /path/to/ui-test-notes.md
 - Comments with a file/line go inline on the reviewed commit. If GitHub rejects
   the line, a single comment falls back to a normal PR comment ending in
   `file:line`. In a review it goes into the review body.
-- Reviews and posted state are saved to disk (`-store`; thread drafts and
-  standup notes go next to it). "Re-run review" forces a fresh review. A
+- Reviews, posted state, thread drafts, standup notes, UI test reports and plan
+  usage are kept in one SQLite file (`-store`, default
+  `~/Library/Caches/pr-reviewer/pr-reviewer.db` on macOS), a table per kind
+  with each record as JSON: `sqlite3 pr-reviewer.db "select key,
+  json_extract(data, '$.verdict') from reviews"`. UI test screenshots go in
+  `ui-tests/` next to it. JSON files from older versions are imported at the
+  first start and renamed to `.imported`. "Re-run review" forces a fresh review. A
   warning shows when commits were pushed after the review.
 - **Stopping:** Ctrl-C stops running reviews cleanly, ending their `claude`
   process and removing their checkout. Checkouts left behind by a hard kill
@@ -148,6 +154,7 @@ ui-test-notes = /path/to/ui-test-notes.md
 ```
 main.go, config.go     flags, config file and wiring
 internal/github/       everything that talks to GitHub, through the gh CLI
+internal/db/           the SQLite database: a table of JSON records per kind
 internal/claude/       running the claude CLI, and the plan usage it reports
 internal/review/       reviewing a PR: prompts, challenger, comment format,
                        checkout of the PR head, stored reviews; drafting
@@ -159,6 +166,6 @@ internal/uitest/       testing a PR in a browser on your local stack
 internal/web/          the web UI: handlers, templates/, static/ (CSS, JS, htmx)
 ```
 
-`github` and `claude` don't depend on the rest; `review`, `uitest` and
+`github`, `db` and `claude` (which uses `db`) don't depend on the rest; `review`, `uitest` and
 `standup` build on them, and `watch` and `web` build on `review`; `web` also
 uses `uitest` and `standup`.

@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
 )
 
@@ -70,12 +71,13 @@ type Options struct {
 }
 
 // Tester runs one UI test at a time (there is one stack and one browser) and
-// keeps the last report per PR on disk.
+// keeps the last report per PR in the database.
 type Tester struct {
-	opts Options
-	repo string // owner/name of Dir's origin: only its PRs can be tested
-	ctx  context.Context
-	path string // results file
+	opts  Options
+	repo  string // owner/name of Dir's origin: only its PRs can be tested
+	ctx   context.Context
+	table *db.Table[Result]
+	shots string // directory with a folder of screenshots per PR
 
 	mu      sync.Mutex
 	running string             // github.Key of the running test ("" = none)
@@ -85,20 +87,15 @@ type Tester struct {
 	results map[string]*Result // by github.Key
 }
 
-// New returns a tester that keeps reports in the file at path. Cancelling ctx
-// stops a running test.
-func New(ctx context.Context, opts Options, path string) (*Tester, error) {
+// New returns a tester that keeps reports in d, and their screenshots in
+// folders under shots. Cancelling ctx stops a running test.
+func New(ctx context.Context, opts Options, d *db.DB, shots string) (*Tester, error) {
 	out, err := exec.Command("git", "-C", opts.Dir, "remote", "get-url", "origin").Output()
 	if err != nil {
 		return nil, fmt.Errorf("ui-test-dir %s: no git origin: %v", opts.Dir, err)
 	}
-	t := &Tester{opts: opts, repo: repoOf(string(out)), ctx: ctx, path: path, results: map[string]*Result{}}
-	if b, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(b, &t.results); err != nil {
-			log.Printf("ignoring corrupt %s: %v", path, err)
-		}
-	}
-	return t, nil
+	table := db.NewTable[Result](d, "uitests")
+	return &Tester{opts: opts, repo: repoOf(string(out)), ctx: ctx, table: table, shots: shots, results: table.All()}, nil
 }
 
 // repoOf returns owner/name from a git remote URL (ssh or https).
@@ -208,7 +205,7 @@ func (t *Tester) run(ctx context.Context, repo string, n int, sha string) {
 	key := github.Key(repo, n)
 	log.Printf("UI testing %s on %s ...", key, t.opts.URL)
 	res := &Result{HeadSHA: sha, Started: time.Now()}
-	res.Output = filepath.Join(filepath.Dir(t.path), "ui-tests", strings.ReplaceAll(key, "/", "-"))
+	res.Output = filepath.Join(t.shots, strings.ReplaceAll(key, "/", "-"))
 
 	err := t.test(ctx, repo, n, res)
 	if errors.Is(ctx.Err(), context.Canceled) {
@@ -223,7 +220,7 @@ func (t *Tester) run(ctx context.Context, repo string, n int, sha string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.results[key] = res
-	t.save()
+	t.table.Put(key, res)
 	t.cancel()
 	close(t.done)
 	t.running, t.cancel = "", nil
@@ -311,18 +308,6 @@ func (t *Tester) prompt(ctx context.Context, repo string, n int, pr *github.PRDe
 		fmt.Fprintf(&b, "- %s\n", f.Path)
 	}
 	return b.String()
-}
-
-// save writes the reports to disk. The caller holds t.mu.
-func (t *Tester) save() {
-	b, _ := json.Marshal(t.results)
-	err := os.MkdirAll(filepath.Dir(t.path), 0o700)
-	if err == nil {
-		err = os.WriteFile(t.path, b, 0o600)
-	}
-	if err != nil {
-		log.Printf("saving UI tests: %v", err)
-	}
 }
 
 // ping checks that the local stack answers. It usually has a self-signed

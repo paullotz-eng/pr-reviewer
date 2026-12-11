@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/review"
 	"pr-reviewer/internal/standup"
@@ -35,7 +36,14 @@ var avatarSVG []byte
 
 func main() {
 	s := parseSettings()
-	usage := claude.LoadUsage(filepath.Join(filepath.Dir(s.store), "usage.json"))
+	dataDir := filepath.Dir(s.store)
+	store, err := db.Open(s.store)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer store.Close()
+	importJSON(store, dataDir)
+	usage := claude.LoadUsage(store)
 	opts := review.Options{
 		Claude:          &claude.Client{Model: s.model, Usage: usage},
 		Conventions:     s.conventions,
@@ -52,15 +60,14 @@ func main() {
 	go review.CleanStaleCheckouts(os.TempDir(), 20*time.Minute)
 	go usage.Probe(ctx)
 
-	dataDir := filepath.Dir(s.store)
-	reviewer := review.NewReviewer(opts, s.store)
-	drafter := review.NewDrafter(opts, filepath.Join(dataDir, "drafts.json"))
+	reviewer := review.NewReviewer(opts, store)
+	drafter := review.NewDrafter(opts, store)
 	standups := standup.NewNotes(standup.Options{
 		Claude: &claude.Client{Model: s.standupModel, Usage: usage},
 		Me:     me,
 		Repo:   s.repo,
 		Org:    org,
-	}, filepath.Join(dataDir, "standups.json"))
+	}, store)
 
 	if s.watch > 0 && len(members) > 0 {
 		w := &watch.Watcher{
@@ -85,7 +92,7 @@ func main() {
 			URL:    s.uiTestURL,
 			Dir:    s.uiTestDir,
 			Notes:  s.uiTestNotes,
-		}, filepath.Join(dataDir, "uitests.json"))
+		}, store, filepath.Join(dataDir, "ui-tests"))
 		if err != nil {
 			log.Printf("UI tests disabled: %v", err)
 		}
@@ -111,6 +118,16 @@ func main() {
 	reviewer.Wait(10 * time.Second)
 	drafter.Wait(10 * time.Second)
 	tester.Wait(10 * time.Second)
+}
+
+// importJSON moves the JSON files the app kept before SQLite into the
+// database, once: each is renamed to .imported afterwards.
+func importJSON(d *db.DB, dir string) {
+	db.NewTable[review.Review](d, "reviews").Import(filepath.Join(dir, "reviews.json"), "")
+	db.NewTable[review.Draft](d, "drafts").Import(filepath.Join(dir, "drafts.json"), "")
+	db.NewTable[standup.Note](d, "standups").Import(filepath.Join(dir, "standups.json"), "")
+	db.NewTable[uitest.Result](d, "uitests").Import(filepath.Join(dir, "uitests.json"), "")
+	db.NewTable[claude.Usage](d, "usage").Import(filepath.Join(dir, "usage.json"), claude.UsageKey)
 }
 
 // lookupTeam returns your GitHub login, and the org and members of team

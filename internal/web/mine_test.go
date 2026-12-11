@@ -13,6 +13,8 @@ import (
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/review"
 	"pr-reviewer/internal/standup"
+
+	"pr-reviewer/internal/db"
 )
 
 func newTestServer(t *testing.T) *Server {
@@ -20,11 +22,13 @@ func newTestServer(t *testing.T) *Server {
 	stored := `{"acme/shop#1": {"verdict": "request_changes", "author": "me", "headSha": "abc",
 		"comments": [{"label": "issue", "decoration": "blocking", "subject": "s", "severity": "high", "importance": 5, "body": "b"}]}}`
 	os.WriteFile(filepath.Join(dir, "reviews.json"), []byte(stored), 0o600)
+	d := db.MustOpen(filepath.Join(dir, "test.db"))
+	db.NewTable[review.Review](d, "reviews").Import(filepath.Join(dir, "reviews.json"), "")
 	return &Server{
 		Me:       "me",
-		Reviewer: review.NewReviewer(review.Options{}, filepath.Join(dir, "reviews.json")),
-		Drafter:  review.NewDrafter(review.Options{}, filepath.Join(dir, "drafts.json")),
-		Standups: standup.NewNotes(standup.Options{}, filepath.Join(dir, "standups.json")),
+		Reviewer: review.NewReviewer(review.Options{}, d),
+		Drafter:  review.NewDrafter(review.Options{}, d),
+		Standups: standup.NewNotes(standup.Options{}, d),
 	}
 }
 
@@ -111,7 +115,9 @@ func TestThreadCard(t *testing.T) {
 	}})
 	path := filepath.Join(t.TempDir(), "drafts.json")
 	os.WriteFile(path, drafts, 0o600)
-	s.Drafter = review.NewDrafter(review.Options{}, path)
+	d := db.MustOpen(filepath.Join(t.TempDir(), "test.db"))
+	db.NewTable[review.Draft](d, "drafts").Import(path, "")
+	s.Drafter = review.NewDrafter(review.Options{}, d)
 	w = httptest.NewRecorder()
 	s.renderThread(w, pr, thread, nil)
 	body := w.Body.String()

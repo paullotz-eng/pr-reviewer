@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
 )
 
@@ -36,23 +35,18 @@ type Draft struct {
 
 // Drafter drafts thread replies, one at a time per thread, and keeps them on disk.
 type Drafter struct {
-	opts Options
-	path string
-	runs *runner[*Draft]
+	opts  Options
+	table *db.Table[Draft]
+	runs  *runner[*Draft]
 
 	mu     sync.Mutex
 	drafts map[string]*Draft // by thread ID
 }
 
-// NewDrafter returns a drafter that keeps drafts in the file at path.
-func NewDrafter(opts Options, path string) *Drafter {
-	d := &Drafter{opts: opts, path: path, runs: newRunner[*Draft](), drafts: map[string]*Draft{}}
-	if b, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(b, &d.drafts); err != nil {
-			log.Printf("ignoring corrupt %s: %v", path, err)
-		}
-	}
-	return d
+// NewDrafter returns a drafter that keeps drafts in d.
+func NewDrafter(opts Options, d *db.DB) *Drafter {
+	t := db.NewTable[Draft](d, "drafts")
+	return &Drafter{opts: opts, table: t, runs: newRunner[*Draft](), drafts: t.All()}
 }
 
 // Draft has Claude draft an answer to a thread of a PR (or waits for the one
@@ -104,15 +98,9 @@ func (d *Drafter) update(threadID string, change func(*Draft) *Draft) {
 	if dr == nil {
 		dr = &Draft{}
 	}
-	d.drafts[threadID] = change(dr)
-	b, _ := json.Marshal(d.drafts)
-	err := os.MkdirAll(filepath.Dir(d.path), 0o700)
-	if err == nil {
-		err = os.WriteFile(d.path, b, 0o600)
-	}
-	if err != nil {
-		log.Printf("saving drafts: %v", err)
-	}
+	dr = change(dr)
+	d.drafts[threadID] = dr
+	d.table.Put(threadID, dr)
 }
 
 // addressPrompt is the instructions for answering a review thread; edit

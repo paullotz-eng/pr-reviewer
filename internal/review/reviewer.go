@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
 )
 
@@ -18,9 +19,9 @@ type Reviewer struct {
 	runs  *runner[*Review]
 }
 
-// NewReviewer returns a reviewer that keeps reviews in the file at storePath.
-func NewReviewer(opts Options, storePath string) *Reviewer {
-	return &Reviewer{opts: opts, store: loadStore(storePath), runs: newRunner[*Review]()}
+// NewReviewer returns a reviewer that keeps reviews in d.
+func NewReviewer(opts Options, d *db.DB) *Reviewer {
+	return &Reviewer{opts: opts, store: loadStore(d), runs: newRunner[*Review]()}
 }
 
 // Review runs a review of a PR (or waits for the one already running) and
