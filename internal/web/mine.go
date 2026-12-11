@@ -185,7 +185,7 @@ func (s *Server) renderThread(w http.ResponseWriter, pr prRef, t github.Thread, 
 // write one. With force, or new comments since the draft, it drafts again.
 func (s *Server) handleThreadDraft(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("HX-Trigger", "usage")
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+	ctx, cancel := s.job(15 * time.Minute)
 	defer cancel()
 	pr, t, err := s.thread(ctx, r)
 	if err == nil {

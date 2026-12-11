@@ -155,7 +155,7 @@ func (s *Server) handleReview(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("HX-Trigger", "usage") // a claude call updates the plan usage
 
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+	ctx, cancel := s.job(15 * time.Minute)
 	defer cancel()
 	sha, err := github.HeadSHA(ctx, pr.Repo, pr.Number)
 	rev := s.Reviewer.Stored(pr.key())

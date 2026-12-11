@@ -4,6 +4,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"fmt"
 	"html/template"
@@ -50,12 +51,24 @@ type Server struct {
 	Reviewer *review.Reviewer
 	Drafter  *review.Drafter // drafts answers to review threads on your PRs
 	Standups *standup.Notes
-	UITest   *uitest.Tester // tests PRs on the local stack (nil = off)
-	Favicon  []byte         // SVG
+	UITest   *uitest.Tester  // tests PRs on the local stack (nil = off)
+	Favicon  []byte          // SVG
+	Ctx      context.Context // the app's lifetime: Claude jobs run on it, not on the request (nil = never cancelled)
 
 	mu    sync.Mutex
 	lists map[string][]github.PR // PR lists by GitHub search query ("" = the default list)
 	mine  []github.MyPR          // your open PRs (nil = not loaded yet)
+}
+
+// job returns a context for a Claude job (review, draft, standup note). It
+// outlives the request, so leaving the page doesn't kill the job: opening it
+// again joins the running one. Quitting the app still cancels it.
+func (s *Server) job(timeout time.Duration) (context.Context, context.CancelFunc) {
+	ctx := s.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithTimeout(ctx, timeout)
 }
 
 // Handler serves the app on addr, refusing requests from other websites.

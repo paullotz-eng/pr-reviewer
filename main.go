@@ -103,6 +103,7 @@ func main() {
 		Standups: standups,
 		UITest:   tester,
 		Favicon:  avatarSVG,
+		Ctx:      ctx,
 	}
 	serve(ctx, s.addr, server.Handler(s.addr), !s.noOpen)
 

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"fmt"
 	"log"
 	"net/http"
@@ -52,7 +51,7 @@ func (s *Server) handleStandupNote(w http.ResponseWriter, r *http.Request) {
 	note := s.Standups.Get(since)
 	if note == nil || r.FormValue("force") != "" {
 		w.Header().Set("HX-Trigger", "usage")
-		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+		ctx, cancel := s.job(5 * time.Minute)
 		defer cancel()
 		note, err = s.Standups.Generate(ctx, since)
 	}
