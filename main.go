@@ -115,10 +115,20 @@ func main() {
 // lookupTeam returns your GitHub login, and the org and members of team
 // ("org/team-slug"). Without a team, or if it can't be read, members is empty.
 func lookupTeam(team string) (me, org string, members map[string]bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
+	// launchd starts us at login, often before the network is up: wait for it,
+	// or the login stays unknown (no standups) and the team empty (no watcher).
 	me, err := github.CurrentUser(ctx)
+	for err != nil && ctx.Err() == nil {
+		log.Printf("%v (retrying)", err)
+		select {
+		case <-ctx.Done():
+		case <-time.After(10 * time.Second):
+			me, err = github.CurrentUser(ctx)
+		}
+	}
 	if err != nil {
 		log.Print(err)
 	}
