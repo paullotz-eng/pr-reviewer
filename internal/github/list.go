@@ -14,22 +14,28 @@ import (
 // PRs where your review is requested. With a query: a GitHub search within the
 // repo or org.
 func ListPRs(ctx context.Context, repo, org, query string, limit int) ([]PR, error) {
+	if query != "" {
+		// The search API takes the query as typed. `gh search prs` would quote
+		// any word after a colon, so "Improvement #69597: Bulk invoice" broke.
+		q := "is:pr is:open " + query
+		switch {
+		case repo != "":
+			q += " repo:" + repo
+		case org != "":
+			q += " org:" + org
+		}
+		return searchPRs(ctx, q, limit)
+	}
 	args := []string{
 		"search", "prs",
 		"--state=open", "--sort=created", "--order=desc",
 		"--limit", strconv.Itoa(limit),
 		"--json", "number,title,author,createdAt,updatedAt,url,isDraft,repository",
 	}
-	switch {
-	case repo != "":
+	if repo != "" {
 		args = append(args, "--repo", repo)
-	case query != "" && org != "":
-		args = append(args, "--owner", org)
-	case query == "":
+	} else {
 		args = append(args, "--review-requested=@me")
-	}
-	if query != "" {
-		args = append(args, "--", query)
 	}
 	out, err := gh(ctx, nil, args...)
 	if err != nil {
@@ -88,7 +94,7 @@ func TeamPRs(ctx context.Context, repo, org string, members map[string]bool) ([]
 			logins = logins[1:]
 			continue
 		}
-		found, err := searchPRs(ctx, q)
+		found, err := searchPRs(ctx, q, 100)
 		if err != nil {
 			return nil, err
 		}
@@ -97,10 +103,12 @@ func TeamPRs(ctx context.Context, repo, org string, members map[string]bool) ([]
 	return prs, nil
 }
 
-// searchPRs runs one search API query, newest first.
-func searchPRs(ctx context.Context, query string) ([]PR, error) {
+// searchPRs runs one search API query, newest first, returning at most limit
+// PRs (the API caps a page at 100).
+func searchPRs(ctx context.Context, query string, limit int) ([]PR, error) {
 	out, err := gh(ctx, nil, "api", "-X", "GET", "search/issues",
-		"-f", "q="+query, "-f", "sort=created", "-f", "order=desc", "-f", "per_page=100")
+		"-f", "q="+query, "-f", "sort=created", "-f", "order=desc",
+		"-f", "per_page="+strconv.Itoa(min(limit, 100)))
 	if err != nil {
 		return nil, err
 	}
