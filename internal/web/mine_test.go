@@ -1,7 +1,9 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -24,6 +26,11 @@ func newTestServer(t *testing.T) *Server {
 	os.WriteFile(filepath.Join(dir, "reviews.json"), []byte(stored), 0o600)
 	d := db.MustOpen(filepath.Join(dir, "test.db"))
 	db.NewTable[review.Review](d, "reviews").Import(filepath.Join(dir, "reviews.json"), "")
+	// Never call GitHub from tests.
+	loadMergeStatus = func(context.Context, string, int) (github.MergeStatus, error) {
+		return github.MergeStatus{}, errors.New("no GitHub in tests")
+	}
+	t.Cleanup(func() { loadMergeStatus = github.PRMergeStatus })
 	return &Server{
 		Me:       "me",
 		Reviewer: review.NewReviewer(review.Options{}, d),

@@ -104,6 +104,18 @@ ui-test-notes = /path/to/ui-test-notes.md
   shows when someone commented after the draft. The instructions are in
   `internal/review/address.md`.
 
+- **Merge requirements:** each of your PRs says what it still needs before it
+  can merge (a `needs …` tag in the list, details on its page): approvals
+  against the number the base branch's rule asks for, change requests, and
+  unresolved threads if the rule requires them resolved. For code owners, the
+  PR's files are grouped by the CODEOWNERS line that owns them (from the base
+  branch). Any one owner on a line is enough, even though GitHub lists them all
+  as requested, so the app names the smallest set of teams that covers every
+  open line. Approvals count for a team the way GitHub counted them ("on behalf
+  of"). The rule comes from branch protection when you can read it, else from
+  the repo's rulesets, including ones in evaluate mode. With neither (a PR
+  stacked on a feature branch, say), GitHub's review decision is used.
+
 - **Standup:** collects your GitHub activity since the start of the previous
   working day (Monday looks back to Friday) from your events (pushes, PRs
   opened, merged or closed, reviews, comments) and PR searches (authored, and

@@ -83,6 +83,9 @@
 {{- end}}
 
 {{- if .Own}}
+<div id="merge" hx-get="{{.Base}}/merge" hx-trigger="load" hx-swap="outerHTML">
+  <p class="empty"><span class="spinner"></span>Loading merge requirements…</p>
+</div>
 <div id="threads" hx-get="{{.Base}}/threads" hx-trigger="load" hx-swap="outerHTML">
   <p class="empty"><span class="spinner"></span>Loading review threads…</p>
 </div>

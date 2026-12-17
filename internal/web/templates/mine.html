@@ -18,6 +18,13 @@
     {{- if .Unresolved}}
     <span class="tag threads" title="Unresolved review threads">{{plural .Unresolved "open thread"}}</span>
     {{- end}}
+    {{- with .Merge}}
+    {{- with needs .}}
+    <span class="tag needs" title="Still needed before it can merge">needs {{join . ", "}}</span>
+    {{- else}}
+    <span class="tag you" title="All required reviews are in">reviews ✓</span>
+    {{- end}}
+    {{- end}}
     {{- if .Status}}
     <span class="status-tag {{.StatusKind}}" title="Self-review: click the PR to open it">{{.Status}}</span>
     {{- end}}
@@ -26,6 +33,83 @@
 {{else -}}
 <p class="empty padded">You have no open pull requests{{with .Scope}} in {{.}}{{end}}.</p>
 {{- end}}
+{{- end}}
+
+
+{{/*
+  What a PR needs before it can merge, review-wise. GitHub only says "1 more
+  review" and lists every team of a CODEOWNERS line as requested, though any
+  one of them is enough.
+*/}}
+{{define "merge" -}}
+<section id="merge" class="uitest merge">
+  <div class="uitest-head">
+    <span class="uitest-label">Merge requirements</span>
+    {{- with .M.Base}}<span class="meta">into {{.}}</span>{{end}}
+    <button type="button" hx-get="{{.Base}}/merge" hx-target="#merge" hx-swap="outerHTML">Refresh</button>
+  </div>
+  {{- if .Error}}
+  <p class="error">{{.Error}}</p>
+  {{- else}}
+  {{- with .M}}
+  {{- with needs .}}
+  <p class="merge-summary">Still needed: {{range $i, $n := .}}{{if $i}}, {{end}}<b>{{$n}}</b>{{end}}</p>
+  {{- if $.M.StillNeeded}}
+  <p class="meta">One approval from someone in each of these teams covers every code owner line still open; it counts towards the number of approvals too.</p>
+  {{- end}}
+  {{- else}}
+  <p class="merge-summary ok">All required reviews are in.</p>
+  {{- end}}
+  {{- if and (eq .Decision "REVIEW_REQUIRED") .ReviewsDone}}
+  <p class="warn">GitHub still asks for a review: an approval may have gone stale with a push, or a rule applies that this app can't read.</p>
+  {{- else if and (eq .Decision "APPROVED") (not .ReviewsDone)}}
+  <p class="meta">GitHub counts the reviews as done.</p>
+  {{- end}}
+
+  <ul class="checks">
+    <li class="{{if .MissingApprovals}}todo{{else}}done{{end}}">
+      {{approvalsText .}}{{with .Approvals}}: {{range $i, $a := .}}{{if $i}}, {{end}}@{{$a}}{{end}}{{end}}
+    </li>
+    {{- range .Changes}}
+    <li class="todo">@{{.}} requested changes: their approval is needed, or the review dismissed</li>
+    {{- end}}
+    {{- if .Rule.ThreadsResolved}}
+    <li class="{{if .Unresolved}}todo{{else}}done{{end}}">{{if .Unresolved}}{{plural .Unresolved "unresolved thread"}}: all must be resolved{{else}}all threads resolved{{end}}</li>
+    {{- end}}
+    {{- if and .Owners .Rule.CodeOwners}}
+    <li class="{{if .MissingOwners}}todo{{else}}done{{end}}">code owners: {{len .MissingOwners}} of {{len .Owners}} lines still need an approval</li>
+    {{- end}}
+  </ul>
+
+  {{- if .Owners}}
+  {{- if not .Rule.CodeOwners}}
+  <p class="meta">Code owners, for information: {{if .Rule.Source}}the rules don't require their approval{{else}}no rule this app can read requires them{{end}}.</p>
+  {{- end}}
+  <div class="owners">
+    {{- range ownerGroupsByNeed .}}
+    <details class="owner-group {{if .ApprovedBy}}done{{else}}todo{{end}}">
+      <summary>
+        {{- if .ApprovedBy}}✓ @{{.ApprovedBy}}{{else if $.M.Rule.CodeOwners}}needs one of{{else}}no approval yet from{{end}}
+        {{range $i, $o := .Owners}}{{if $i}} / {{end}}<span class="owner">{{ownerName $o}}</span>{{end}}
+        <span class="meta">· {{plural (len .Files) "file"}} · <code>{{.Pattern}}</code></span>
+      </summary>
+      <ul>{{range .Files}}<li><code>{{.}}</code></li>{{end}}</ul>
+    </details>
+    {{- end}}
+  </div>
+  {{- end}}
+
+  {{- with .Requested}}
+  <p class="meta">Also asked, not required: {{range $i, $r := .}}{{if $i}}, {{end}}{{$r}}{{end}}</p>
+  {{- end}}
+  <p class="meta">
+    {{- with .Rule.Source}}Rules from {{.}}{{if $.M.Rule.DismissStale}}; a push dismisses approvals{{end}}.{{else}}No review rule this app can read applies to {{.Base}}, so this goes by GitHub's review decision ({{or .Decision "none"}}).{{end}}
+    {{- with mergeState .State}} GitHub says the PR {{.}}.{{end}}
+    <a href="{{$.URL}}" target="_blank">on GitHub</a>
+  </p>
+  {{- end}}
+  {{- end}}
+</section>
 {{- end}}
 
 

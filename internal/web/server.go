@@ -29,7 +29,8 @@ import (
 
 // This file has the server and its routes; list.go the PR list in the
 // sidebar; review.go the review pane; uitest.go the UI test section; mine.go
-// your own PRs and their review threads; standup.go the standup note.
+// your own PRs and their review threads; merge.go what they need to merge;
+// standup.go the standup note.
 
 var (
 	//go:embed templates
@@ -55,9 +56,10 @@ type Server struct {
 	Favicon  []byte          // SVG
 	Ctx      context.Context // the app's lifetime: Claude jobs run on it, not on the request (nil = never cancelled)
 
-	mu    sync.Mutex
-	lists map[string][]github.PR // PR lists by GitHub search query ("" = the default list)
-	mine  []github.MyPR          // your open PRs (nil = not loaded yet)
+	mu     sync.Mutex
+	lists  map[string][]github.PR // PR lists by GitHub search query ("" = the default list)
+	mine   []github.MyPR          // your open PRs (nil = not loaded yet)
+	merges map[string]mergeEntry  // merge status of your PRs, by PR key
 }
 
 // job returns a context for a Claude job (review, draft, standup note). It
@@ -98,6 +100,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/uitest", s.handleUITestStart)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/uitest/stop", s.handleUITestStop)
 	mux.HandleFunc("GET /pr/{owner}/{name}/{n}/uitest/shot/{file}", s.handleUITestShot)
+	mux.HandleFunc("GET /pr/{owner}/{name}/{n}/merge", s.handleMerge)
 	mux.HandleFunc("GET /pr/{owner}/{name}/{n}/threads", s.handleThreads)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/threads/{id}/draft", s.handleThreadDraft)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/threads/{id}/reply", s.handleThreadReply)
@@ -167,17 +170,26 @@ var templateFuncs = template.FuncMap{
 		return fmt.Sprintf("%s:%d", c.File, c.Line)
 	},
 	// A challenge reads "outcome: reason".
-	"challengeOutcome": func(s string) string { outcome, _, _ := strings.Cut(s, ": "); return outcome },
-	"challengeReason":  func(s string) string { _, reason, _ := strings.Cut(s, ": "); return reason },
-	"short":            func(sha string) string { return sha[:min(7, len(sha))] },
-	"diffLines":        diffLines,
-	"openState":        func(pr github.MyPR) string { return standup.OpenState(pr, time.Now()) },
-	"plural": func(n int, word string) string {
-		if n == 1 {
-			return "1 " + word
-		}
-		return fmt.Sprintf("%d %ss", n, word)
-	},
+	"challengeOutcome":  func(s string) string { outcome, _, _ := strings.Cut(s, ": "); return outcome },
+	"challengeReason":   func(s string) string { _, reason, _ := strings.Cut(s, ": "); return reason },
+	"short":             func(sha string) string { return sha[:min(7, len(sha))] },
+	"diffLines":         diffLines,
+	"openState":         func(pr github.MyPR) string { return standup.OpenState(pr, time.Now()) },
+	"plural":            plural,
+	"join":              strings.Join,
+	"needs":             needs,
+	"ownerName":         ownerName,
+	"ownerGroupsByNeed": ownerGroupsByNeed,
+	"mergeState":        mergeState,
+	"approvalsText":     approvalsText,
+}
+
+// plural is "1 thread", "2 threads".
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
 }
 
 // option is a choice in a <select>.

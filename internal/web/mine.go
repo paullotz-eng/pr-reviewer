@@ -22,6 +22,7 @@ type mineItem struct {
 	github.MyPR
 	Status     string // self-review status, as in the review list
 	StatusKind string
+	Merge      *github.MergeStatus // nil = not loaded
 }
 
 func (s *Server) handleMine(w http.ResponseWriter, r *http.Request) {
@@ -34,10 +35,14 @@ func (s *Server) handleMinePRs(w http.ResponseWriter, r *http.Request) {
 		render(w, "error", err.Error())
 		return
 	}
+	merges := s.mergeStatuses(r.Context(), prs)
 	items := make([]mineItem, len(prs))
 	for i, pr := range prs {
 		items[i] = mineItem{MyPR: pr}
 		items[i].Status, items[i].StatusKind = s.Reviewer.Status(pr.Key())
+		if m, ok := merges[pr.Key()]; ok {
+			items[i].Merge = &m
+		}
 	}
 	render(w, "mine-prs", map[string]any{"PRs": items, "Scope": or(s.Repo, s.Org)})
 }

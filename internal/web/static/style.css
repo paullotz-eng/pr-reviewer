@@ -1071,3 +1071,38 @@ details.activity h5 {
   font-weight: 500;
   text-transform: uppercase;
 }
+
+/* ---------- My PRs: merge requirements ---------- */
+
+.tag.needs { background: #d2992233; color: var(--yellow-bright); border-color: var(--yellow-dim); font-weight: 500; }
+
+.merge-summary { margin: 8px 0 4px; }
+.merge-summary.ok { color: var(--green); }
+
+.merge .checks {
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.merge .checks li::before,
+.merge .owner-group > summary::before {
+  display: inline-block;
+  width: 1.2em;
+}
+
+.merge .checks li.done::before { content: "✓"; color: var(--green); }
+.merge .checks li.todo::before { content: "✗"; color: var(--red); }
+
+.merge .owner-group {
+  margin: 2px 0;
+  padding: 2px 8px;
+  border-left: 2px solid var(--border);
+}
+
+.merge .owner-group.todo { border-left-color: var(--yellow-dim); }
+.merge .owner-group.done { color: var(--muted); }
+.merge .owner-group > summary { cursor: pointer; }
+.merge .owner-group .owner { font-weight: 600; }
+.merge .owner-group.done .owner { font-weight: normal; }
+.merge .owner-group ul { margin: 4px 0 6px; font-size: 12px; }
