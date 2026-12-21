@@ -58,6 +58,18 @@ ui-test-notes = /path/to/ui-test-notes.md
   posted. On startup it also catches PRs opened in the last 24h that have no
   review yet. The PR list refreshes every minute and shows `reviewing…` or the
   stored verdict.
+- **Slack:** with `slack-channels = C0123ABCD,C0456EFGH` (channel IDs: open
+  the channel's details, the ID is at the bottom), the app reads those channels
+  every minute. A PR linked in a new message is reviewed in the background the
+  same way, with a desktop notification, if it is open, not yours, in the
+  team's org (when `-team` is set) and not reviewed yet. Replies in threads are
+  not read, and link previews are skipped (the PR description they show may
+  link other PRs). On startup it looks back 24h. It needs a token from a Slack
+  app with the `channels:history` scope (and `groups:history` for private
+  channels): a user token (`xoxp-…`) reads every channel you are in, a bot
+  token (`xoxb-…`) only the channels the bot was invited to. Put it in
+  `~/.config/pr-reviewer/slack-token` (`-slack-token-file`) or `$SLACK_TOKEN`,
+  never in the config file.
 - **Challenger:** blocking, critical and high findings get a second, fresh
   Claude pass that tries to refute them. Refuted findings are hidden (expand
   "refuted by the challenger" to see them), unresolved ones become non-blocking,
@@ -173,7 +185,7 @@ internal/review/       reviewing a PR: prompts, challenger, comment format,
                        answers to review threads on your own PRs
 internal/standup/      the standup note: working-day range, grouping your
                        activity, prompt, stored notes
-internal/watch/        auto-reviewing new team PRs
+internal/watch/        auto-reviewing new team PRs and PRs linked in Slack
 internal/uitest/       testing a PR in a browser on your local stack
 internal/web/          the web UI: handlers, templates/, static/ (CSS, JS, htmx)
 ```

@@ -1,5 +1,6 @@
-// Package watch reviews new pull requests by team members automatically and
-// shows a desktop notification with the verdict.
+// Package watch reviews pull requests automatically, new ones by team members
+// and ones linked in Slack channels, and shows a desktop notification with the
+// verdict.
 package watch
 
 import (
@@ -22,7 +23,7 @@ type Watcher struct {
 	Org     string
 	Me      string // your login; your own PRs aren't reviewed
 	Members map[string]bool
-	Review  func(ctx context.Context, repo string, n int) (*review.Review, error)
+	Review  ReviewFunc
 	Known   func(key string) bool // already reviewed or running
 }
 
@@ -58,17 +59,22 @@ func (w *Watcher) poll(ctx context.Context) {
 	// Oldest first, one at a time, so a burst of PRs doesn't start many Claude runs at once.
 	for i := len(prs) - 1; i >= 0; i-- {
 		if pr := prs[i]; w.due(pr) {
-			w.reviewAndNotify(ctx, pr)
+			reviewAndNotify(ctx, w.Review, pr, "new PR by @"+pr.Author)
 		}
 	}
 }
 
-func (w *Watcher) reviewAndNotify(ctx context.Context, pr github.PR) {
+// ReviewFunc reviews a PR, or waits for the review already running.
+type ReviewFunc func(ctx context.Context, repo string, n int) (*review.Review, error)
+
+// reviewAndNotify reviews a PR and shows its verdict in a desktop notification.
+// why says how the PR was found, for the log.
+func reviewAndNotify(ctx context.Context, reviewPR ReviewFunc, pr github.PR, why string) {
 	key := pr.Key()
-	log.Printf("watch: new PR by @%s, reviewing %s ...", pr.Author, key)
+	log.Printf("watch: %s, reviewing %s ...", why, key)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	rev, err := w.Review(ctx, pr.Repo, pr.Number)
+	rev, err := reviewPR(ctx, pr.Repo, pr.Number)
 	if err != nil {
 		log.Printf("watch: %s: %v", key, err)
 		return
@@ -81,7 +87,7 @@ func (w *Watcher) reviewAndNotify(ctx context.Context, pr github.PR) {
 
 // notify shows a desktop notification. Title and body are passed as arguments,
 // never spliced into the script, because PR titles are untrusted.
-func notify(title, body string) {
+var notify = func(title, body string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":

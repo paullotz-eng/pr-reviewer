@@ -30,6 +30,8 @@ type settings struct {
 	uiTestURL       string
 	uiTestDir       string
 	uiTestNotes     string
+	slackChannels   string
+	slackTokenFile  string
 }
 
 func parseSettings() settings {
@@ -70,6 +72,11 @@ func parseSettings() settings {
 	flag.StringVar(&s.uiTestNotes, "ui-test-notes", "",
 		"file describing the local stack for the UI tester: login, venue, seed data")
 
+	flag.StringVar(&s.slackChannels, "slack-channels", "",
+		"comma-separated Slack channel IDs (like C0123ABCD) to watch for PR links; linked PRs are reviewed automatically")
+	flag.StringVar(&s.slackTokenFile, "slack-token-file", filepath.Join(filepath.Dir(configPath()), "slack-token"),
+		"file with the Slack token for -slack-channels; $SLACK_TOKEN wins. Keep it out of the config file")
+
 	if err := loadConfig(flag.CommandLine, configPath()); err != nil {
 		log.Fatal(err)
 	}
@@ -78,6 +85,15 @@ func parseSettings() settings {
 		log.Fatalf("-cc-style must be badge or plain, got %q", s.ccStyle)
 	}
 	return s
+}
+
+// slackToken returns $SLACK_TOKEN, or else the token in path.
+func slackToken(path string) (string, error) {
+	if t := os.Getenv("SLACK_TOKEN"); t != "" {
+		return t, nil
+	}
+	b, err := os.ReadFile(path)
+	return strings.TrimSpace(string(b)), err
 }
 
 // configPath is $XDG_CONFIG_HOME/pr-reviewer/config, or ~/.config/pr-reviewer/config.

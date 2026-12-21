@@ -84,6 +84,27 @@ func main() {
 		log.Printf("watching for new PRs by %s every %s", s.team, s.watch)
 	}
 
+	if s.slackChannels != "" {
+		token, err := slackToken(s.slackTokenFile)
+		if err != nil {
+			log.Printf("Slack watching disabled: no token: %v", err)
+		} else {
+			channels := strings.Split(strings.ReplaceAll(s.slackChannels, " ", ""), ",")
+			sl := &watch.Slack{
+				Token:    token,
+				Channels: channels,
+				Every:    time.Minute,
+				Since:    time.Now().Add(-24 * time.Hour),
+				Org:      org,
+				Me:       me,
+				Review:   reviewer.Review,
+				Known:    reviewer.Known,
+			}
+			go sl.Run(ctx)
+			log.Printf("watching Slack channels %s for PR links", strings.Join(channels, ", "))
+		}
+	}
+
 	var tester *uitest.Tester
 	if s.uiTestURL != "" && s.uiTestDir != "" {
 		var err error

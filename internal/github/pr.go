@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // PRDetails is what a review needs to know about a PR.
@@ -127,4 +128,29 @@ func Discussion(ctx context.Context, repo string, n int) (string, error) {
 		add(c.User.Login, fmt.Sprintf(" on %s:%d", c.Path, c.OriginalLine), c.Body)
 	}
 	return b.String(), nil
+}
+
+// View returns one PR and whether it is still open (not merged or closed).
+func View(ctx context.Context, repo string, n int) (PR, bool, error) {
+	out, err := gh(ctx, nil, "pr", "view", strconv.Itoa(n), "-R", repo,
+		"--json", "title,author,state,isDraft,createdAt,updatedAt,url")
+	if err != nil {
+		return PR{}, false, err
+	}
+	var r struct {
+		Title     string    `json:"title"`
+		State     string    `json:"state"`
+		IsDraft   bool      `json:"isDraft"`
+		CreatedAt time.Time `json:"createdAt"`
+		UpdatedAt time.Time `json:"updatedAt"`
+		URL       string    `json:"url"`
+		Author    struct{ Login string }
+	}
+	if err := json.Unmarshal(out, &r); err != nil {
+		return PR{}, false, err
+	}
+	return PR{
+		Repo: repo, Number: n, Title: r.Title, Author: r.Author.Login,
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, URL: r.URL, IsDraft: r.IsDraft,
+	}, r.State == "OPEN", nil
 }
