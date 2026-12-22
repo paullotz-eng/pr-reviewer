@@ -45,6 +45,11 @@ test-status = Ready for testing
   GitHub search within `-repo`, or the team's org. Qualifiers like `author:x` work.
 - **Team tags:** PRs by members of `-team` get a `team` tag, yours get `you`.
   "My team" hides the rest.
+- **Approved:** PRs you approved get an `approved` tag. The "Approved" filter
+  lists all your approved PRs that are still open, also those no longer in the
+  list because your review isn't requested anymore. `review dismissed` means it
+  needs your review again (usually after a push), `approved, new commits` that
+  your approval still counts but the PR changed since.
 - **Sort and date filters:** sort by last update or creation, and show only PRs
   created or updated in the last 24h / 7 / 30 / 90 days. Remembered across visits.
 - **Frontend conventions:** with `-conventions <path>`, if a PR touches

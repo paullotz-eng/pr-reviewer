@@ -43,6 +43,11 @@
   <div class="title">
     {{.Title}}
     {{- if .Team}}<span class="tag team">team</span>{{end}}
+    {{- with .Approval}}
+      {{- if .Dismissed}}<span class="tag stale" title="You reviewed this {{ago .At}}, but the review was dismissed, usually by a push: it needs your review again">review dismissed</span>
+      {{- else if .NewCommits}}<span class="tag stale" title="You approved this {{ago .At}}, and it was pushed to since">approved, new commits</span>
+      {{- else}}<span class="tag you" title="You approved this {{ago .At}}">approved</span>{{end}}
+    {{- end}}
     {{- if .IsDraft}}<span class="draft">draft</span>{{end}}
   </div>
   <div class="meta">

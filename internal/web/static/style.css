@@ -264,7 +264,7 @@ h1 img {
   display: none;
 }
 
-/* The All | My team toggle: radio buttons that look like a switch. */
+/* The All | My team | Approved toggle: radio buttons that look like a switch. */
 .segmented {
   display: inline-flex;
   padding: 2px;
@@ -402,6 +402,7 @@ h1 img {
 .tag.team { background: #1f6feb33; color: var(--blue); border-color: var(--blue-dim); }
 .tag.you  { background: #23863633; color: var(--green); border-color: var(--green-dim); }
 .tag.conv { background: #8957e533; color: var(--purple); border-color: var(--purple-dim); }
+.tag.stale,
 .tag.chal { background: #d2992233; color: var(--yellow-bright); border-color: var(--yellow-dim); }
 
 .draft {

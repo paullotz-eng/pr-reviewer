@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"pr-reviewer/internal/github"
@@ -31,7 +32,8 @@ var dateOptions = []struct {
 // listItem is a PR as shown in the list.
 type listItem struct {
 	github.PR
-	Team bool // author is in your team
+	Team     bool             // author is in your team
+	Approval *github.Approval // your approval, nil = none
 
 	// Review status: Status is the text, StatusKind picks the colour. Empty when not reviewed.
 	Status     string
@@ -44,9 +46,9 @@ type listFilter struct {
 	Searched string // GitHub search the list came from ("" = default list)
 	Open     string // key of the PR shown in the review pane
 	Sort     string // "updated" or "created"
-	TeamOnly bool
-	Created  int // only PRs created within this many days (0 = any time)
-	Updated  int // only PRs updated within this many days (0 = any time)
+	Show     string // "" (all), "team" or "approved" (by you)
+	Created  int    // only PRs created within this many days (0 = any time)
+	Updated  int    // only PRs updated within this many days (0 = any time)
 }
 
 func parseFilter(v url.Values) listFilter {
@@ -55,7 +57,7 @@ func parseFilter(v url.Values) listFilter {
 		Searched: strings.TrimSpace(v.Get("searched")),
 		Open:     v.Get("open"),
 		Sort:     v.Get("sort"),
-		TeamOnly: v.Get("team") != "",
+		Show:     v.Get("show"),
 	}
 	if f.Sort != "created" {
 		f.Sort = "updated"
@@ -86,7 +88,7 @@ func (f listFilter) apply(prs []listItem, now time.Time) []listItem {
 
 	var matches []listItem
 	for _, pr := range prs {
-		if f.TeamOnly && !pr.Team {
+		if f.Show == "team" && !pr.Team || f.Show == "approved" && pr.Approval == nil {
 			continue
 		}
 		if !within(pr.CreatedAt, f.Created) || !within(pr.UpdatedAt, f.Updated) {
@@ -143,10 +145,34 @@ func (s *Server) handlePRs(w http.ResponseWriter, r *http.Request) {
 		SameSite: http.SameSiteLaxMode,
 	})
 
-	prs, err := s.list(r.Context(), f.Searched, query.Get("refresh") != "")
+	refresh := query.Get("refresh") != ""
+	var approved []github.Approval
+	var approvedErr error
+	var wg sync.WaitGroup
+	wg.Go(func() { approved, approvedErr = s.approvedPRs(r.Context(), refresh) })
+	prs, err := s.list(r.Context(), f.Searched, refresh)
+	wg.Wait()
+	switch {
+	case approvedErr != nil && f.Show == "approved":
+		err = approvedErr
+	case approvedErr != nil: // the list is still useful without the tags
+		log.Printf("loading approved PRs: %v", approvedErr)
+	}
 	if err != nil {
 		render(w, "error", err.Error())
 		return
+	}
+	approvals := map[string]*github.Approval{}
+	for i, a := range approved {
+		approvals[a.Key()] = &approved[i]
+	}
+	// The default list leaves out most PRs you approved: they no longer
+	// request your review. A search is narrowed to them by the filter.
+	if f.Show == "approved" && f.Searched == "" {
+		prs = nil
+		for _, a := range approved {
+			prs = append(prs, a.PR)
+		}
 	}
 	// Your own PRs are in My PRs, not here.
 	var items []listItem
@@ -154,7 +180,7 @@ func (s *Server) handlePRs(w http.ResponseWriter, r *http.Request) {
 		if s.Me != "" && pr.Author == s.Me {
 			continue
 		}
-		item := listItem{PR: pr, Team: s.Members[pr.Author]}
+		item := listItem{PR: pr, Team: s.Members[pr.Author], Approval: approvals[pr.Key()]}
 		item.Status, item.StatusKind = s.Reviewer.Status(pr.Key())
 		items = append(items, item)
 	}
@@ -164,6 +190,34 @@ func (s *Server) handlePRs(w http.ResponseWriter, r *http.Request) {
 		"Sort":  f.Sort,
 		"Open":  f.Open,
 	})
+}
+
+// approvedPRs returns the open PRs you approved, from the cache unless refresh
+// is set. If a refresh fails, the cached list is kept.
+func (s *Server) approvedPRs(ctx context.Context, refresh bool) ([]github.Approval, error) {
+	if s.Me == "" {
+		return nil, nil
+	}
+	s.mu.Lock()
+	prs := s.approved
+	s.mu.Unlock()
+	if prs != nil && !refresh {
+		return slices.Clone(prs), nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	fresh, err := github.ApprovedPRs(ctx, s.Repo, s.Org, s.Me)
+	switch {
+	case err != nil && prs == nil:
+		return nil, err
+	case err != nil:
+		log.Printf("refreshing approved PRs: %v", err)
+		return slices.Clone(prs), nil
+	}
+	s.mu.Lock()
+	s.approved = fresh
+	s.mu.Unlock()
+	return slices.Clone(fresh), nil
 }
 
 // list returns a copy of the PRs for a GitHub search, from the cache unless

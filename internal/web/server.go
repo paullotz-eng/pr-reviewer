@@ -57,11 +57,12 @@ type Server struct {
 	Favicon  []byte          // SVG
 	Ctx      context.Context // the app's lifetime: Claude jobs run on it, not on the request (nil = never cancelled)
 
-	mu     sync.Mutex
-	lists  map[string][]github.PR // PR lists by GitHub search query ("" = the default list)
-	mine   []github.MyPR          // your open PRs (nil = not loaded yet)
-	merges map[string]mergeEntry  // merge status of your PRs, by PR key
-	issues []github.Issue         // the issues ready to test (nil = not loaded yet)
+	mu       sync.Mutex
+	lists    map[string][]github.PR // PR lists by GitHub search query ("" = the default list)
+	mine     []github.MyPR          // your open PRs (nil = not loaded yet)
+	approved []github.Approval      // open PRs you approved (nil = not loaded yet)
+	merges   map[string]mergeEntry  // merge status of your PRs, by PR key
+	issues   []github.Issue         // the issues ready to test (nil = not loaded yet)
 }
 
 // job returns a context for a Claude job (review, draft, standup note). It

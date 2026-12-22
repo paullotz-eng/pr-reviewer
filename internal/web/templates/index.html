@@ -62,9 +62,10 @@
     <input type="hidden" name="searched">
     <input type="hidden" name="open">
     <div class="row">
-      <div class="segmented" role="radiogroup" aria-label="Authors">
-        <label><input type="radio" name="team" value="" checked>All</label>
-        <label><input type="radio" name="team" value="1">My team</label>
+      <div class="segmented" role="radiogroup" aria-label="Show">
+        <label><input type="radio" name="show" value="" checked>All</label>
+        <label><input type="radio" name="show" value="team">My team</label>
+        <label title="Open pull requests you approved"><input type="radio" name="show" value="approved">Approved</label>
       </div>
       <span id="pr-count"></span>
     </div>
