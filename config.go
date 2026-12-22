@@ -80,7 +80,7 @@ func parseSettings() settings {
 	flag.StringVar(&s.testBoard, "test-board", "",
 		`GitHub project board as owner/number, like acme/12: its -test-status column is listed under "To test"`)
 	flag.StringVar(&s.testStatus, "test-status", "",
-		`the board's Status column of issues to test, like "Ready 2 Test"`)
+		`the board's Status column of issues to test, like "Ready for testing"`)
 	flag.StringVar(&s.slackChannels, "slack-channels", "",
 		"comma-separated Slack channel IDs (like C0123ABCD) to watch for PR links; linked PRs are reviewed automatically")
 	flag.StringVar(&s.slackTokenFile, "slack-token-file", filepath.Join(filepath.Dir(configPath()), "slack-token"),

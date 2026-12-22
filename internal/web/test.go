@@ -19,7 +19,7 @@ import (
 // acceptance criterion on the local stack, ending in a comment for the issue.
 
 // Board is a column of a GitHub project board, like eversport's project 165,
-// Status "Ready 2 Test".
+// Status "Ready for testing".
 type Board struct {
 	Owner  string
 	Number int
@@ -34,7 +34,7 @@ func ParseBoard(s, status string) (*Board, error) {
 		return nil, fmt.Errorf("want a board as owner/number, like acme/12, got %q", s)
 	}
 	if status == "" {
-		return nil, errors.New("the board needs the Status column to list, like Ready 2 Test")
+		return nil, errors.New("the board needs the Status column to list, like Ready for testing")
 	}
 	return &Board{Owner: owner, Number: n, Status: status}, nil
 }

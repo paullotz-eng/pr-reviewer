@@ -51,7 +51,7 @@ func ViewIssue(ctx context.Context, repo string, n int) (*Issue, error) {
 }
 
 // BoardIssues returns the open issues in one Status column of a GitHub
-// project board, such as "Ready 2 Test". Reading a board needs the gh token
+// project board, such as "Ready for testing". Reading a board needs the gh token
 // to have the read:project scope.
 func BoardIssues(ctx context.Context, owner string, project int, status string) ([]Issue, error) {
 	out, err := gh(ctx, nil, "project", "item-list", strconv.Itoa(project), "--owner", owner,
