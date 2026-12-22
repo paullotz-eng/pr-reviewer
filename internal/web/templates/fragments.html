@@ -40,28 +40,28 @@
      data-key="{{.Key}}"
      hx-get="/pr/{{.Repo}}/{{.Number}}"
      hx-target="#main">
-  <div class="title">
-    {{.Title}}
-    {{- if .Team}}<span class="tag team">team</span>{{end}}
-    {{- with .Approval}}
-      {{- if .Dismissed}}<span class="tag stale" title="You reviewed this {{ago .At}}, but the review was dismissed, usually by a push: it needs your review again">review dismissed</span>
-      {{- else if .NewCommits}}<span class="tag stale" title="You approved this {{ago .At}}, and it was pushed to since">approved, new commits</span>
-      {{- else}}<span class="tag you" title="You approved this {{ago .At}}">approved</span>{{end}}
-    {{- end}}
-    {{- if .IsDraft}}<span class="draft">draft</span>{{end}}
-  </div>
+  <div class="title" title="{{.Title}}">{{.Title}}</div>
   <div class="meta">
-    <span>
-      {{.Repo}}#{{.Number}} · @{{.Author}} ·
-      {{if eq $.Sort "created"}}{{ago .CreatedAt}}{{else}}updated {{ago .UpdatedAt}}{{end}}
-    </span>
-    {{- if .Status}}
-    <span class="status-tag {{.StatusKind}}"
+    <span class="repo" title="{{.Repo}}">{{repoName .Repo}}</span>
+    <span>#{{.Number}}</span>
+    <span{{if .Team}} class="teammate" title="In your team"{{end}}>@{{.Author}}</span>
+    {{if eq $.Sort "created"}}<span title="Created">{{ago .CreatedAt}}</span>{{else}}<span title="Last updated">{{ago .UpdatedAt}}</span>{{end}}
+    {{- if .IsDraft}}<span>draft</span>{{end}}
+  </div>
+  {{- if or .Approval .Status}}
+  <div class="states">
+    {{- with .Approval}}
+      {{- if .Dismissed}}<span class="warn" title="You reviewed this {{ago .At}}, but the review was dismissed, usually by a push: it needs your review again">review dismissed</span>
+      {{- else if .NewCommits}}<span class="warn" title="You approved this {{ago .At}}, and it was pushed to since">approved, new commits</span>
+      {{- else}}<span class="good" title="You approved this {{ago .At}}">✓ approved</span>{{end}}
+    {{- end}}
+    {{- if .Status}}<span class="{{.StatusKind}}"
           title="{{if eq .StatusKind "running"}}Claude is reviewing this PR{{else}}Stored review: click the PR to open it{{end}}">
-      {{- .Status -}}
+      {{- if ne .StatusKind "posted"}}Claude: {{end}}{{.Status -}}
     </span>
     {{- end}}
   </div>
+  {{- end}}
 </div>
 {{else -}}
 <p class="empty padded">No matching pull requests. Press Enter to search GitHub.</p>

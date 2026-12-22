@@ -75,7 +75,7 @@ func TestMyPRs(t *testing.T) {
 
 	contains(t, "page", get(t, s, "GET", "/mine", nil), `href="/mine" aria-current="page"`, `hx-get="/mine/prs"`, "toggleTheme()")
 	contains(t, "list", get(t, s, "GET", "/mine/prs", nil),
-		"&lt;script&gt;", "changes requested", "2 open threads", "1 blocking", `<span class="draft">draft</span>`)
+		"&lt;script&gt;", "changes requested", "2 open threads", "1 blocking", "<span>draft</span>")
 
 	// Opened directly, not by htmx: the whole app, loading the PR.
 	page := httptest.NewRecorder()

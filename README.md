@@ -43,9 +43,9 @@ test-status = Ready for testing
 
 - **Search:** typing filters the list (title, author, repo, number). Enter runs a
   GitHub search within `-repo`, or the team's org. Qualifiers like `author:x` work.
-- **Team tags:** PRs by members of `-team` get a `team` tag, yours get `you`.
+- **Team:** authors in `-team` are shown in blue.
   "My team" hides the rest.
-- **Approved:** PRs you approved get an `approved` tag. The "Approved" filter
+- **Approved:** PRs you approved say `✓ approved`. The "Approved" filter
   lists all your approved PRs that are still open, also those no longer in the
   list because your review isn't requested anymore. `review dismissed` means it
   needs your review again (usually after a push), `approved, new commits` that
@@ -148,7 +148,7 @@ test-status = Ready for testing
   `internal/review/address.md`.
 
 - **Merge requirements:** each of your PRs says what it still needs before it
-  can merge (a `needs …` tag in the list, details on its page): approvals
+  can merge (`needs …` in the list, details on its page): approvals
   against the number the base branch's rule asks for, change requests, and
   unresolved threads if the rule requires them resolved. For code owners, the
   PR's files are grouped by the CODEOWNERS line that owns them (from the base

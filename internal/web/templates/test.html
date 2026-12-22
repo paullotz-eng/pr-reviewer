@@ -7,13 +7,15 @@
 {{define "test-issues" -}}
 {{range .Issues -}}
 <div class="pr" data-key="{{.Key}}" hx-get="/issue/{{.Repo}}/{{.Number}}" hx-target="#main">
-  <div class="title">{{.Title}}</div>
+  <div class="title" title="{{.Title}}">{{.Title}}</div>
   <div class="meta">
-    <span>{{.Repo}}#{{.Number}}{{range .Assignees}} · @{{.}}{{end}}</span>
-    {{- if .Status}}
-    <span class="status-tag {{.StatusKind}}" title="Last UI test: click the issue to open it">{{.Status}}</span>
-    {{- end}}
+    <span class="repo" title="{{.Repo}}">{{repoName .Repo}}</span>
+    <span>#{{.Number}}</span>
+    {{- range .Assignees}}<span>@{{.}}</span>{{end}}
   </div>
+  {{- if .Status}}
+  <div class="states"><span class="{{.StatusKind}}" title="Last UI test: click the issue to open it">{{.Status}}</span></div>
+  {{- end}}
 </div>
 {{else -}}
 <p class="empty padded">No open issues in {{.Board.Status}} on board {{.Board.Owner}}/{{.Board.Number}}.</p>

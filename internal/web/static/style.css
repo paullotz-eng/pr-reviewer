@@ -373,20 +373,56 @@ h1 img {
 }
 
 .pr .title {
+  display: -webkit-box;
+  overflow: hidden;
   font-weight: 600;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.pr .meta {
+/* One line each: which PR it is, and below it where it stands. States are
+   plain text; only what's done or needs attention is coloured. */
+.pr .meta,
+.pr .states {
   display: flex;
-  align-items: center;
-  gap: 8px;
   color: var(--muted);
   font-size: 12px;
 }
 
+.pr .meta {
+  margin-top: 2px;
+  white-space: nowrap;
+}
+
+.pr .states {
+  flex-wrap: wrap;
+}
+
+.pr .meta > :not(:last-child)::after,
+.pr .states > :not(:last-child)::after {
+  content: "·";
+  margin: 0 5px;
+  color: var(--muted);
+}
+
+/* A long repo name is cut, not the rest of the line. */
+.pr .meta .repo {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pr .meta .repo:not(:last-child)::after {
+  content: none;
+}
+
+.pr .meta .teammate { color: var(--blue); }
+
+.pr .states .good     { color: var(--green); }
+.pr .states .warn     { margin: 0; color: var(--yellow); }
+.pr .states .blocking { color: var(--red); }
+
 .tag,
 .draft,
-.status-tag,
 .topic {
   padding: 0 6px;
   font-size: 11px;
@@ -399,27 +435,13 @@ h1 img {
   font-weight: 600;
 }
 
-.tag.team { background: #1f6feb33; color: var(--blue); border-color: var(--blue-dim); }
-.tag.you  { background: #23863633; color: var(--green); border-color: var(--green-dim); }
 .tag.conv { background: #8957e533; color: var(--purple); border-color: var(--purple-dim); }
-.tag.stale,
 .tag.chal { background: #d2992233; color: var(--yellow-bright); border-color: var(--yellow-dim); }
 
 .draft {
   margin-left: 4px;
   color: var(--muted);
 }
-
-.status-tag {
-  margin-left: auto;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.status-tag.blocking { color: var(--red); border-color: var(--red); }
-.status-tag.comments { color: var(--yellow); border-color: var(--yellow-dim); }
-.status-tag.clean,
-.status-tag.posted   { color: var(--green); border-color: var(--green-dim); }
 
 
 /* ---------- Review: header and summary ---------- */
@@ -895,9 +917,6 @@ nav.views a[aria-current] {
 
 /* ---------- My PRs: list, self-review and review threads ---------- */
 
-.tag.changes { background: #f8514933; color: var(--red); border-color: var(--red); }
-.tag.threads { background: #d2992233; color: var(--yellow-bright); border-color: var(--yellow-dim); }
-
 .self-review {
   display: flex;
   align-items: center;
@@ -1074,8 +1093,6 @@ details.activity h5 {
 }
 
 /* ---------- My PRs: merge requirements ---------- */
-
-.tag.needs { background: #d2992233; color: var(--yellow-bright); border-color: var(--yellow-dim); font-weight: 500; }
 
 .merge-summary { margin: 8px 0 4px; }
 .merge-summary.ok { color: var(--green); }

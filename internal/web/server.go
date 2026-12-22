@@ -192,6 +192,7 @@ var templateFuncs = template.FuncMap{
 	"plural":            plural,
 	"join":              strings.Join,
 	"needs":             needs,
+	"repoName":          func(repo string) string { _, name, _ := strings.Cut(repo, "/"); return name },
 	"ownerName":         ownerName,
 	"ownerGroupsByNeed": ownerGroupsByNeed,
 	"mergeState":        mergeState,

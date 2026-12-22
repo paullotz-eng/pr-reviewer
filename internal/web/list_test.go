@@ -76,12 +76,12 @@ func TestListApproved(t *testing.T) {
 	s.approved = []github.Approval{{PR: cart}, {PR: deps, Dismissed: true}}
 
 	body := get(t, s, "GET", "/prs", nil)
-	contains(t, "all", body, "Fix cart", "Add search", ">approved</span>", "2 pull requests")
+	contains(t, "all", body, "Fix cart", "Add search", ">✓ approved</span>", "2 pull requests")
 	if strings.Contains(body, "Bump deps") {
 		t.Error("All lists an approved PR that isn't in the default list")
 	}
 	body = get(t, s, "GET", "/prs?show=approved", nil)
-	contains(t, "approved", body, "Fix cart", ">approved</span>", "Bump deps", ">review dismissed</span>", "2 pull requests")
+	contains(t, "approved", body, "Fix cart", ">✓ approved</span>", "Bump deps", ">review dismissed</span>", "2 pull requests")
 	if strings.Contains(body, "Add search") {
 		t.Error("Approved lists a PR you didn't approve")
 	}

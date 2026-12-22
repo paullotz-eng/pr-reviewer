@@ -7,27 +7,23 @@
 {{define "mine-prs" -}}
 {{range .PRs -}}
 <div class="pr" data-key="{{.Key}}" hx-get="/pr/{{.Repo}}/{{.Number}}" hx-target="#main">
-  <div class="title">
-    {{.Title}}
-    {{- if .IsDraft}}<span class="draft">draft</span>{{end}}
-    {{- if eq .ReviewDecision "CHANGES_REQUESTED"}}<span class="tag changes">changes requested</span>
-    {{- else if eq .ReviewDecision "APPROVED"}}<span class="tag you">approved</span>{{end}}
-  </div>
+  <div class="title" title="{{.Title}}">{{.Title}}</div>
   <div class="meta">
-    <span>{{.Repo}}#{{.Number}} · updated {{ago .UpdatedAt}}</span>
-    {{- if .Unresolved}}
-    <span class="tag threads" title="Unresolved review threads">{{plural .Unresolved "open thread"}}</span>
-    {{- end}}
+    <span class="repo" title="{{.Repo}}">{{repoName .Repo}}</span>
+    <span>#{{.Number}}</span>
+    <span title="Last updated">{{ago .UpdatedAt}}</span>
+    {{- if .IsDraft}}<span>draft</span>{{end}}
+  </div>
+  <div class="states">
+    {{- /* What it needs already names change requests, and threads if they block. */}}
+    {{- if and (eq .ReviewDecision "CHANGES_REQUESTED") (not (and .Merge .Merge.Changes))}}<span class="blocking">changes requested</span>
+    {{- else if and (eq .ReviewDecision "APPROVED") (not .Merge)}}<span class="good">✓ approved</span>{{end}}
     {{- with .Merge}}
-    {{- with needs .}}
-    <span class="tag needs" title="Still needed before it can merge">needs {{join . ", "}}</span>
-    {{- else}}
-    <span class="tag you" title="All required reviews are in">reviews ✓</span>
+    {{- with needs .}}<span class="warn" title="Still needed before it can merge">needs {{join . ", "}}</span>
+    {{- else}}<span class="good" title="All required reviews are in">reviews ✓</span>{{end}}
     {{- end}}
-    {{- end}}
-    {{- if .Status}}
-    <span class="status-tag {{.StatusKind}}" title="Self-review: click the PR to open it">{{.Status}}</span>
-    {{- end}}
+    {{- if and .Unresolved (not (and .Merge .Merge.ThreadsBlock))}}<span title="Unresolved review threads">{{plural .Unresolved "open thread"}}</span>{{end}}
+    {{- if .Status}}<span class="{{.StatusKind}}" title="Self-review: click the PR to open it">Claude: {{.Status}}</span>{{end -}}
   </div>
 </div>
 {{else -}}
