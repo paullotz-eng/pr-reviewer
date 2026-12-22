@@ -1,5 +1,6 @@
-// Package uitest has Claude test a pull request in a real browser, through the
-// Playwright MCP, against a local stack that already runs the PR's code.
+// Package uitest has Claude test a pull request, or an issue with the PRs
+// that build it, in a real browser, through the Playwright MCP, against a
+// local stack that already runs their code.
 package uitest
 
 import (
@@ -31,6 +32,7 @@ type Check struct {
 	Observed string `json:"observed"`
 	Result   string `json:"result"` // pass | fail | not_run
 	Details  string `json:"details"`
+	AC       string `json:"ac,omitempty"` // issue tests: the AC-n.m it checks, or "design"
 
 	// Screenshots of what the PR changed: file names in Result.Output.
 	Screenshots []string `json:"screenshots"`
@@ -44,8 +46,13 @@ type Result struct {
 	Cleanup      string   `json:"cleanup"`
 	Observations string   `json:"observations"`
 
+	// Issue tests: the comment for the issue, in the team's format, and its
+	// URL once posted.
+	Comment    string `json:"comment,omitempty"`
+	CommentURL string `json:"commentUrl,omitempty"`
+
 	Error    string    `json:"error,omitempty"` // the run failed before Claude reported
-	HeadSHA  string    `json:"headSha"`
+	HeadSHA  string    `json:"headSha"`         // the PR's head, or for an issue the checkout's HEAD
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished"`
 	Output   string    `json:"output"` // where screenshots go
@@ -68,10 +75,14 @@ type Options struct {
 	URL    string // the local stack, e.g. https://app-dev.example.local
 	Dir    string // the checkout the local stack runs from
 	Notes  string // file describing the environment: login, venue, seed data ("" = none)
+
+	// Team repo with openspec/ and the team's UI testing skills: issue tests
+	// read the issue's OpenSpec change and the skills' references there ("" = none).
+	Team string
 }
 
 // Tester runs one UI test at a time (there is one stack and one browser) and
-// keeps the last report per PR in the database.
+// keeps the last report per PR or issue in the database.
 type Tester struct {
 	opts  Options
 	repo  string // owner/name of Dir's origin: only its PRs can be tested
@@ -80,7 +91,7 @@ type Tester struct {
 	shots string // directory with a folder of screenshots per PR
 
 	mu      sync.Mutex
-	running string             // github.Key of the running test ("" = none)
+	running string             // github.Key of the PR or issue being tested ("" = none)
 	started time.Time          // when it started
 	cancel  context.CancelFunc // stops the running test
 	done    chan struct{}      // closed when the running test ends
@@ -117,8 +128,13 @@ func (t *Tester) Supports(repo string) bool {
 // URL is the local stack's address.
 func (t *Tester) URL() string { return t.opts.URL }
 
-// Dir is the checkout the local stack runs from.
-func (t *Tester) Dir() string { return t.opts.Dir }
+// Dir is the checkout the local stack runs from ("" when UI tests are off).
+func (t *Tester) Dir() string {
+	if t == nil {
+		return ""
+	}
+	return t.opts.Dir
+}
 
 // Get returns a PR's last report (or nil), whether it is being tested now, and
 // which PR is being tested ("" = none).
@@ -142,36 +158,52 @@ func (t *Tester) Started() time.Time {
 // Start checks that the local stack runs the PR's code, then tests it in the
 // background. The error says what to do before trying again.
 func (t *Tester) Start(ctx context.Context, repo string, n int) error {
-	key := github.Key(repo, n)
-	if !t.Supports(repo) {
-		return fmt.Errorf("the local stack runs %s, not %s", t.repo, repo)
+	if err := t.ready(repo); err != nil {
+		return err
 	}
-	t.mu.Lock()
-	busy := t.running
-	t.mu.Unlock()
-	if busy != "" {
-		return fmt.Errorf("%s is being tested, wait for it or stop it", busy)
-	}
-
 	sha, err := github.HeadSHA(ctx, repo, n)
 	if err != nil {
 		return err
 	}
-	if exec.CommandContext(ctx, "git", "-C", t.opts.Dir, "merge-base", "--is-ancestor", sha, "HEAD").Run() != nil {
+	if !t.contains(ctx, sha) {
 		return fmt.Errorf("%s doesn't contain the PR's head commit %.7s. Run `gh pr checkout %d` there, let the stack rebuild, then try again", t.opts.Dir, sha, n)
 	}
 	if err := ping(ctx, t.opts.URL); err != nil {
 		return fmt.Errorf("the local stack doesn't answer at %s. Start it, then try again (%v)", t.opts.URL, err)
 	}
+	return t.start(github.Key(repo, n), sha, func(ctx context.Context, res *Result) error {
+		return t.testPR(ctx, repo, n, res)
+	})
+}
 
+// ready fails when PRs or issues of repo can't be tested now.
+func (t *Tester) ready(repo string) error {
+	if !t.Supports(repo) {
+		return fmt.Errorf("the local stack runs %s, not %s", t.repo, repo)
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.running != "" {
 		return fmt.Errorf("%s is being tested, wait for it or stop it", t.running)
 	}
-	runCtx, cancel := context.WithTimeout(t.ctx, 45*time.Minute)
+	return nil
+}
+
+// contains reports whether the checkout's HEAD contains a commit.
+func (t *Tester) contains(ctx context.Context, sha string) bool {
+	return sha != "" && exec.CommandContext(ctx, "git", "-C", t.opts.Dir, "merge-base", "--is-ancestor", sha, "HEAD").Run() == nil
+}
+
+// start runs test in the background, as the one running test.
+func (t *Tester) start(key, sha string, test func(ctx context.Context, res *Result) error) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.running != "" {
+		return fmt.Errorf("%s is being tested, wait for it or stop it", t.running)
+	}
+	runCtx, cancel := context.WithTimeout(t.ctx, 60*time.Minute)
 	t.running, t.cancel, t.done, t.started = key, cancel, make(chan struct{}), time.Now()
-	go t.run(runCtx, repo, n, sha)
+	go t.run(runCtx, key, sha, test)
 	return nil
 }
 
@@ -201,13 +233,12 @@ func (t *Tester) Wait(timeout time.Duration) {
 	}
 }
 
-func (t *Tester) run(ctx context.Context, repo string, n int, sha string) {
-	key := github.Key(repo, n)
+func (t *Tester) run(ctx context.Context, key, sha string, test func(ctx context.Context, res *Result) error) {
 	log.Printf("UI testing %s on %s ...", key, t.opts.URL)
 	res := &Result{HeadSHA: sha, Started: time.Now()}
 	res.Output = filepath.Join(t.shots, strings.ReplaceAll(key, "/", "-"))
 
-	err := t.test(ctx, repo, n, res)
+	err := test(ctx, res)
 	if errors.Is(ctx.Err(), context.Canceled) {
 		err = errors.New("stopped")
 	}
@@ -226,23 +257,34 @@ func (t *Tester) run(ctx context.Context, repo string, n int, sha string) {
 	t.running, t.cancel = "", nil
 }
 
-// test has Claude run the test; it fills in res.
-func (t *Tester) test(ctx context.Context, repo string, n int, res *Result) error {
-	os.RemoveAll(res.Output) // the last run's screenshots
-	if err := os.MkdirAll(res.Output, 0o700); err != nil {
-		return err
-	}
+// testPR has Claude test a PR; it fills in res.
+func (t *Tester) testPR(ctx context.Context, repo string, n int, res *Result) error {
 	pr, err := github.Details(ctx, repo, n)
 	if err != nil {
 		return err
 	}
-	notes := ""
-	if t.opts.Notes != "" {
-		b, err := os.ReadFile(t.opts.Notes)
-		if err != nil {
-			return err
-		}
-		notes = string(b)
+	notes, err := t.notes()
+	if err != nil {
+		return err
+	}
+	return t.runClaude(ctx, res, systemPrompt, t.prompt(ctx, repo, n, pr, notes), schema, nil)
+}
+
+// notes returns the environment notes file, or "".
+func (t *Tester) notes() (string, error) {
+	if t.opts.Notes == "" {
+		return "", nil
+	}
+	b, err := os.ReadFile(t.opts.Notes)
+	return string(b), err
+}
+
+// runClaude has Claude run a test with the Playwright MCP and reads its
+// report into res. Claude can read the checkout, and the dirs in addDirs.
+func (t *Tester) runClaude(ctx context.Context, res *Result, system, prompt, schema string, addDirs []string) error {
+	os.RemoveAll(res.Output) // the last run's screenshots
+	if err := os.MkdirAll(res.Output, 0o700); err != nil {
+		return err
 	}
 
 	// Claude and the MCP server run in the output dir, outside the checkout:
@@ -257,12 +299,12 @@ func (t *Tester) test(ctx context.Context, repo string, n int, res *Result) erro
 		},
 	}})
 	out, err := t.opts.Claude.Run(ctx, claude.Request{
-		System:     systemPrompt,
-		Prompt:     t.prompt(ctx, repo, n, pr, notes),
+		System:     system,
+		Prompt:     prompt,
 		Schema:     schema,
 		Dir:        res.Output,
 		ReadFiles:  true,
-		AddDirs:    []string{t.opts.Dir},
+		AddDirs:    append([]string{t.opts.Dir}, addDirs...),
 		MCPConfig:  string(mcp),
 		AllowTools: []string{"mcp__playwright"},
 	})

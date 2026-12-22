@@ -17,10 +17,12 @@ import (
 
 // The review pane: run or load a review, then post its comments.
 
-// prRef identifies the PR of a /pr/{owner}/{name}/{n}/... request.
+// prRef identifies the PR of a /pr/{owner}/{name}/{n}/... request, or the
+// issue of an /issue/{owner}/{name}/{n}/... one.
 type prRef struct {
 	Repo   string // owner/name
 	Number int
+	Issue  bool
 }
 
 func parsePRRef(r *http.Request) (prRef, error) {
@@ -33,8 +35,13 @@ func parsePRRef(r *http.Request) (prRef, error) {
 
 func (p prRef) key() string { return github.Key(p.Repo, p.Number) }
 
-// path is the PR's URL in this app.
-func (p prRef) path() string { return fmt.Sprintf("/pr/%s/%d", p.Repo, p.Number) }
+// path is the PR's (or issue's) URL in this app.
+func (p prRef) path() string {
+	if p.Issue {
+		return fmt.Sprintf("/issue/%s/%d", p.Repo, p.Number)
+	}
+	return fmt.Sprintf("/pr/%s/%d", p.Repo, p.Number)
+}
 
 func (p prRef) githubURL() string { return github.URL(p.Repo, p.Number) }
 

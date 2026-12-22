@@ -17,12 +17,12 @@
 <aside>
   <header>
     <h1><img src="/favicon.svg" alt="">
-      {{- if eq .View "mine"}}My pull requests{{else if eq .View "standup"}}Standup{{else}}Open pull requests{{end -}}
+      {{- if eq .View "mine"}}My pull requests{{else if eq .View "standup"}}Standup{{else if eq .View "test"}}Ready to test{{else}}Open pull requests{{end -}}
     </h1>
     <span class="header-actions">
       {{- if eq .View "review"}}
       <button type="button" onclick="reloadList('')">Refresh</button>
-      {{- else if eq .View "mine"}}
+      {{- else if or (eq .View "mine") (eq .View "test")}}
       <button type="button" onclick="htmx.trigger('#reload', 'reload')">Refresh</button>
       {{- end}}
       <button type="button" class="theme-toggle" onclick="toggleTheme()" title="Switch between light and dark mode" aria-label="Switch between light and dark mode"></button>
@@ -31,6 +31,7 @@
   <nav class="views">
     <a href="/"{{if eq .View "review"}} aria-current="page"{{end}}>To review</a>
     <a href="/mine"{{if eq .View "mine"}} aria-current="page"{{end}}>My PRs</a>
+    <a href="/test"{{if eq .View "test"}} aria-current="page"{{end}}>To test</a>
     <a href="/standup"{{if eq .View "standup"}} aria-current="page"{{end}}>Standup</a>
   </nav>
   {{template "usage" .Usage}}
@@ -38,6 +39,11 @@
   {{- if eq .View "mine"}}
   <div id="prs" hx-get="/mine/prs" hx-trigger="load"><p class="empty padded">Loading…</p></div>
   <div id="reload" hidden hx-get="/mine/prs" hx-vals='{"refresh": "1"}' hx-target="#prs" hx-sync="#prs:replace"
+       hx-trigger="reload, every 60s [document.visibilityState === 'visible']"></div>
+
+  {{- else if eq .View "test"}}
+  <div id="prs" hx-get="/test/issues" hx-trigger="load"><p class="empty padded">Loading…</p></div>
+  <div id="reload" hidden hx-get="/test/issues" hx-vals='{"refresh": "1"}' hx-target="#prs" hx-sync="#prs:replace"
        hx-trigger="reload, every 60s [document.visibilityState === 'visible']"></div>
 
   {{- else if eq .View "standup"}}
@@ -86,6 +92,10 @@
   {{template "standup-main" .}}
   {{- else if eq .View "mine"}}
   <p class="empty">Pick one of your pull requests to self-review it or answer its review threads.</p>
+  {{- else if and (eq .View "test") .Open}}
+  <div hx-get="{{.Open}}" hx-trigger="load" hx-target="#main" hx-swap="innerHTML"></div>
+  {{- else if eq .View "test"}}
+  <p class="empty">Pick an issue to test every acceptance criterion on the local stack.</p>
   {{- else if .Open}}
   <div hx-get="{{.Open}}" hx-trigger="load" hx-target="#main" hx-swap="innerHTML"></div>
   {{- else}}

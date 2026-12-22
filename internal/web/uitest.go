@@ -5,16 +5,19 @@ import (
 	"log"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"pr-reviewer/internal/uitest"
 )
 
-// The UI test section above the review: test the PR in a browser on the local
-// stack. A test runs in the background; the section polls while it runs.
+// The UI test section above the review, or on an issue's page: test the PR or
+// issue in a browser on the local stack. A test runs in the background; the
+// section polls while it runs.
 
 type uiTestView struct {
-	Base    string // the PR's URL in this app
+	Issue   bool   // an issue's test, which ends in a comment for the issue
+	Base    string // the PR's (or issue's) URL in this app
 	URL     string // the local stack
 	Dir     string // the checkout it runs from
 	Result  *uitest.Result
@@ -29,6 +32,7 @@ type uiTestView struct {
 func (s *Server) renderUITest(w http.ResponseWriter, pr prRef, startErr error) {
 	res, running, busy := s.UITest.Get(pr.key())
 	v := uiTestView{
+		Issue:   pr.Issue,
 		Base:    pr.path(),
 		URL:     s.UITest.URL(),
 		Dir:     s.UITest.Dir(),
@@ -56,10 +60,11 @@ func (s *Server) renderUITest(w http.ResponseWriter, pr prRef, startErr error) {
 	render(w, "uitest", v)
 }
 
-// uiTestRef parses the PR of a UI test request; it fails when the PR's repo
-// isn't the one the local stack runs.
+// uiTestRef parses the PR or issue of a UI test request; it fails when its
+// repo isn't the one the local stack runs.
 func (s *Server) uiTestRef(w http.ResponseWriter, r *http.Request) (prRef, bool) {
 	pr, err := parsePRRef(r)
+	pr.Issue = strings.HasPrefix(r.URL.Path, "/issue/")
 	if err == nil && !s.UITest.Supports(pr.Repo) {
 		err = errNoUITest
 	}
@@ -99,7 +104,11 @@ func (s *Server) handleUITestStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	err := s.UITest.Start(r.Context(), pr.Repo, pr.Number)
+	start := s.UITest.Start
+	if pr.Issue {
+		start = s.UITest.StartIssue
+	}
+	err := start(r.Context(), pr.Repo, pr.Number)
 	if err != nil {
 		log.Printf("UI test of %s: %v", pr.key(), err)
 	}

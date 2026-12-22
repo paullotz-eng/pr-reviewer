@@ -140,6 +140,7 @@
     </button>
     <span class="meta">
       {{- if .Busy}}{{.Busy}} is being tested
+      {{- else if and (not .Result) .Issue}}needs its PRs in {{.Dir}} and the stack running
       {{- else if not .Result}}needs the PR checked out in {{.Dir}} and the stack running{{end -}}
     </span>
     {{- end}}
@@ -163,6 +164,7 @@
     <details class="check"{{if ne .Result "pass"}} open{{end}}>
       <summary>
         <span class="pill {{.Result}}">{{if eq .Result "not_run"}}not run{{else}}{{.Result}}{{end}}</span>
+        {{- with .AC}}<span class="ac">{{.}}</span>{{end}}
         <span class="check-title">{{.Check}}</span>
         {{- with .Screenshots}}<span class="meta">{{plural (len .) "screenshot"}}</span>{{end}}
       </summary>
@@ -184,8 +186,29 @@
     {{- end}}
   </div>
 
+  {{- if and $.Issue .Comment}}
+  <form class="issue-comment" hx-post="{{$.Base}}/comment" hx-target="#uitest" hx-swap="outerHTML" hx-disabled-elt="find button">
+    <div class="answer-head">
+      <span class="uitest-label">Comment for the issue</span>
+      {{- if .CommentURL}}
+      <a href="{{.CommentURL}}" target="_blank">✓ posted</a>
+      {{- end}}
+    </div>
+    {{- if .CommentURL}}
+    <div class="body">{{.Comment}}</div>
+    {{- else}}
+    <textarea class="edit" name="comment" aria-label="Comment for the issue">{{.Comment}}</textarea>
+    <div class="actions">
+      <button class="primary">Post on the issue</button>
+      <button type="button" onclick="copyText(this, this.closest('form').querySelector('textarea'))">Copy</button>
+      <span class="meta">Nothing is posted until you click. Drag the screenshots you want into the issue yourself.</span>
+    </div>
+    {{- end}}
+  </form>
+  {{- end}}
+
   {{- with .Observations}}
-  <details class="more"><summary>Observations outside the PR</summary><p>{{.}}</p></details>
+  <details class="more"><summary>Observations outside the {{if $.Issue}}issue{{else}}PR{{end}}</summary><p>{{.}}</p></details>
   {{- end}}
   {{- with .TestSteps}}
   <details class="more"><summary>Steps to test it by hand ({{len .}})</summary><ol>{{range .}}<li>{{.}}</li>{{end}}</ol></details>

@@ -1,0 +1,70 @@
+{{/*
+  The To test view: the issues in the team board's ready-to-test column, and
+  on an issue's page, what a test covers and the UI test itself.
+*/}}
+
+
+{{define "test-issues" -}}
+{{range .Issues -}}
+<div class="pr" data-key="{{.Key}}" hx-get="/issue/{{.Repo}}/{{.Number}}" hx-target="#main">
+  <div class="title">{{.Title}}</div>
+  <div class="meta">
+    <span>{{.Repo}}#{{.Number}}{{range .Assignees}} · @{{.}}{{end}}</span>
+    {{- if .Status}}
+    <span class="status-tag {{.StatusKind}}" title="Last UI test: click the issue to open it">{{.Status}}</span>
+    {{- end}}
+  </div>
+</div>
+{{else -}}
+<p class="empty padded">No open issues in {{.Board.Status}} on board {{.Board.Owner}}/{{.Board.Number}}.</p>
+{{- end}}
+{{- end}}
+
+
+{{define "issue" -}}
+<div class="pr-header">
+  <h2>{{.Issue.Title}}</h2>
+  <a href="{{.Issue.URL}}" target="_blank">{{.Issue.Repo}}#{{.Issue.Number}}</a>
+  {{- range .Issue.Assignees}} · @{{.}}{{end}}
+</div>
+{{- if .UITest}}
+<div id="plan" hx-get="{{.Base}}/plan" hx-trigger="load" hx-swap="outerHTML">
+  <p class="empty"><span class="spinner"></span>Looking up the issue's PRs and OpenSpec change…</p>
+</div>
+<div id="uitest" hx-get="{{.Base}}/uitest" hx-trigger="load" hx-swap="outerHTML"></div>
+{{- else}}
+<p class="empty">The local stack runs another repo{{with .Dir}} ({{.}}){{end}}, so this issue can't be tested here.</p>
+{{- end}}
+{{- end}}
+
+
+{{/* What a test of the issue covers, and what to do before it can start. */}}
+{{define "issue-plan" -}}
+<section id="plan" class="uitest plan">
+  <div class="uitest-head">
+    <span class="uitest-label">What the test covers</span>
+    <button type="button" hx-get="{{.Base}}/plan" hx-target="#plan" hx-swap="outerHTML">Refresh</button>
+  </div>
+  {{- with .Error}}
+  <p class="error">{{.}}</p>
+  {{- end}}
+  {{- with .Plan}}
+  {{- with .Blocked}}
+  <p class="warn">{{.}}</p>
+  {{- end}}
+  <ul class="checks">
+    {{- range .PRs}}
+    <li class="{{if .Has}}done{{else if eq .State "CLOSED"}}{{else}}todo{{end}}">
+      <a href="{{.URL}}" target="_blank">#{{.Number}}</a> {{.Title}} <span class="meta">· {{.Status}}</span>
+    </li>
+    {{- else}}
+    <li class="todo">No PR mentions this issue: the test will report its ACs as missing.</li>
+    {{- end}}
+  </ul>
+  <p class="meta">
+    {{- if .Change}}OpenSpec change: <code>{{.Change}}</code>{{else}}No OpenSpec change links this issue: the checks come from its acceptance criteria.{{end}}
+    · checkout {{$.Dir}} at <code>{{short .Head}}</code>
+  </p>
+  {{- end}}
+</section>
+{{- end}}

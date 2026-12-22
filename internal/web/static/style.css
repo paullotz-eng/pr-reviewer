@@ -1106,3 +1106,32 @@ details.activity h5 {
 .merge .owner-group .owner { font-weight: 600; }
 .merge .owner-group.done .owner { font-weight: normal; }
 .merge .owner-group ul { margin: 4px 0 6px; font-size: 12px; }
+
+/* --- To test: issues --- */
+
+.check > summary .ac {
+  flex: none;
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+
+.issue-comment {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.issue-comment textarea.edit {
+  min-height: 260px;
+  margin: 6px 0;
+  font: 12px/1.45 var(--mono);
+}
+
+.issue-comment .body {
+  white-space: pre-wrap;
+  font: 12px/1.45 var(--mono);
+}
+
+.plan .checks a {
+  font-family: var(--mono);
+}

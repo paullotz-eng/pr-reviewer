@@ -113,9 +113,18 @@ func main() {
 			URL:    s.uiTestURL,
 			Dir:    s.uiTestDir,
 			Notes:  s.uiTestNotes,
+			Team:   s.uiTestTeam,
 		}, store, filepath.Join(dataDir, "ui-tests"))
 		if err != nil {
 			log.Printf("UI tests disabled: %v", err)
+		}
+	}
+
+	var board *web.Board
+	if s.testBoard != "" {
+		var err error
+		if board, err = web.ParseBoard(s.testBoard, s.testStatus); err != nil {
+			log.Fatalf("-test-board: %v", err)
 		}
 	}
 
@@ -130,6 +139,7 @@ func main() {
 		Drafter:  drafter,
 		Standups: standups,
 		UITest:   tester,
+		Board:    board,
 		Favicon:  avatarSVG,
 		Ctx:      ctx,
 	}

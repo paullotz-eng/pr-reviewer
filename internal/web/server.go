@@ -30,7 +30,7 @@ import (
 // This file has the server and its routes; list.go the PR list in the
 // sidebar; review.go the review pane; uitest.go the UI test section; mine.go
 // your own PRs and their review threads; merge.go what they need to merge;
-// standup.go the standup note.
+// standup.go the standup note; test.go the issues ready to test.
 
 var (
 	//go:embed templates
@@ -52,7 +52,8 @@ type Server struct {
 	Reviewer *review.Reviewer
 	Drafter  *review.Drafter // drafts answers to review threads on your PRs
 	Standups *standup.Notes
-	UITest   *uitest.Tester  // tests PRs on the local stack (nil = off)
+	UITest   *uitest.Tester  // tests PRs and issues on the local stack (nil = off)
+	Board    *Board          // the board column of issues ready to test (nil = off)
 	Favicon  []byte          // SVG
 	Ctx      context.Context // the app's lifetime: Claude jobs run on it, not on the request (nil = never cancelled)
 
@@ -60,6 +61,7 @@ type Server struct {
 	lists  map[string][]github.PR // PR lists by GitHub search query ("" = the default list)
 	mine   []github.MyPR          // your open PRs (nil = not loaded yet)
 	merges map[string]mergeEntry  // merge status of your PRs, by PR key
+	issues []github.Issue         // the issues ready to test (nil = not loaded yet)
 }
 
 // job returns a context for a Claude job (review, draft, standup note). It
@@ -91,6 +93,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /mine/prs", s.handleMinePRs)
 	mux.HandleFunc("GET /standup", s.handleStandup)
 	mux.HandleFunc("POST /standup/note", s.handleStandupNote)
+	mux.HandleFunc("GET /test", s.handleTest)
+	mux.HandleFunc("GET /test/issues", s.handleTestIssues)
 
 	mux.HandleFunc("GET /pr/{owner}/{name}/{n}", s.handlePR)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/review", s.handleReview)
@@ -105,6 +109,14 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/threads/{id}/draft", s.handleThreadDraft)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/threads/{id}/reply", s.handleThreadReply)
 	mux.HandleFunc("POST /pr/{owner}/{name}/{n}/threads/{id}/resolve", s.handleThreadResolve)
+
+	mux.HandleFunc("GET /issue/{owner}/{name}/{n}", s.handleIssue)
+	mux.HandleFunc("GET /issue/{owner}/{name}/{n}/plan", s.handleIssuePlan)
+	mux.HandleFunc("GET /issue/{owner}/{name}/{n}/uitest", s.handleUITest)
+	mux.HandleFunc("POST /issue/{owner}/{name}/{n}/uitest", s.handleUITestStart)
+	mux.HandleFunc("POST /issue/{owner}/{name}/{n}/uitest/stop", s.handleUITestStop)
+	mux.HandleFunc("GET /issue/{owner}/{name}/{n}/uitest/shot/{file}", s.handleUITestShot)
+	mux.HandleFunc("POST /issue/{owner}/{name}/{n}/comment", s.handleIssueComment)
 	return mux
 }
 
@@ -152,7 +164,7 @@ func render(w http.ResponseWriter, name string, data any) {
 }
 
 // renderPage renders the whole page for a view: "review" (PRs to review),
-// "mine" or "standup".
+// "mine", "standup" or "test".
 func (s *Server) renderPage(w http.ResponseWriter, view string, data map[string]any) {
 	page := map[string]any{"View": view, "Usage": newUsageView(s.Usage.Get(), time.Now())}
 	maps.Copy(page, data)

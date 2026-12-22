@@ -36,6 +36,9 @@ conventions-file = /path/to/local/frontend-conventions.md
 ui-test-url = https://app.example.local
 ui-test-dir = /path/to/checkout/running/the/stack
 ui-test-notes = /path/to/ui-test-notes.md
+ui-test-team = /path/to/team-repo-with-openspec
+test-board = acme/12
+test-status = Ready 2 Test
 ```
 
 - **Search:** typing filters the list (title, author, repo, number). Enter runs a
@@ -98,6 +101,23 @@ ui-test-notes = /path/to/ui-test-notes.md
   Claude how to log in and which venue or seed data to use. The tester's
   instructions are in `internal/uitest/prompt.md`.
 
+- **To test:** with `test-board = acme/12` and `test-status = Ready 2 Test`,
+  the **To test** view lists the open issues in that Status column of the
+  GitHub project board (`gh auth refresh -s read:project` once, so `gh` can
+  read boards). Opening one shows the PRs that reference it (`#n` or a link in
+  their title or description) and whether the `-ui-test-dir` checkout has
+  them. A PR merged into the default branch but not in the checkout blocks the
+  test (pull first). An open PR that isn't checked out doesn't: what it builds
+  is reported as missing. **Test on local stack** then runs the team's
+  `/test-me` workflow without questions: every AC example, and with
+  `-ui-test-team` pointing at the team repo, the scenarios of the issue's
+  OpenSpec change (the one whose `proposal.md` links the issue) and the
+  `ui-testing` skill's references. Each check shows its `AC-n.m`. The report
+  ends in a comment for the issue in the team's format (AC table, Missing,
+  Note): edit it, then **Post on the issue**. Nothing is posted before you
+  click. Claude can't run commands here, so migrations a PR ships aren't run
+  for it: it names them when a check fails on them. The instructions are in
+  `internal/uitest/issue.md`.
 - **Plan usage:** the sidebar shows how much of your Claude 5-hour and weekly
   limits is left, as reported by the last `claude` call (hover for the reset
   time). It is read once at startup with a tiny haiku call, then updated after
@@ -186,7 +206,8 @@ internal/review/       reviewing a PR: prompts, challenger, comment format,
 internal/standup/      the standup note: working-day range, grouping your
                        activity, prompt, stored notes
 internal/watch/        auto-reviewing new team PRs and PRs linked in Slack
-internal/uitest/       testing a PR in a browser on your local stack
+internal/uitest/       testing a PR, or an issue with its PRs, in a browser on
+                       your local stack
 internal/web/          the web UI: handlers, templates/, static/ (CSS, JS, htmx)
 ```
 

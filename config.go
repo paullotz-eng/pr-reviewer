@@ -30,6 +30,9 @@ type settings struct {
 	uiTestURL       string
 	uiTestDir       string
 	uiTestNotes     string
+	uiTestTeam      string
+	testBoard       string
+	testStatus      string
 	slackChannels   string
 	slackTokenFile  string
 }
@@ -72,6 +75,12 @@ func parseSettings() settings {
 	flag.StringVar(&s.uiTestNotes, "ui-test-notes", "",
 		"file describing the local stack for the UI tester: login, venue, seed data")
 
+	flag.StringVar(&s.uiTestTeam, "ui-test-team", "",
+		"team repo with openspec/ and the ui-testing skill: issue tests read the issue's OpenSpec change and the skill's references there")
+	flag.StringVar(&s.testBoard, "test-board", "",
+		`GitHub project board as owner/number, like acme/12: its -test-status column is listed under "To test"`)
+	flag.StringVar(&s.testStatus, "test-status", "",
+		`the board's Status column of issues to test, like "Ready 2 Test"`)
 	flag.StringVar(&s.slackChannels, "slack-channels", "",
 		"comma-separated Slack channel IDs (like C0123ABCD) to watch for PR links; linked PRs are reviewed automatically")
 	flag.StringVar(&s.slackTokenFile, "slack-token-file", filepath.Join(filepath.Dir(configPath()), "slack-token"),
