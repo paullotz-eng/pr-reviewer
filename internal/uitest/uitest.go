@@ -34,8 +34,29 @@ type Check struct {
 	Details  string `json:"details"`
 	AC       string `json:"ac,omitempty"` // issue tests: the AC-n.m it checks, or "design"
 
-	// Screenshots of what the PR changed: file names in Result.Output.
-	Screenshots []string `json:"screenshots"`
+	// Screenshots of what the PR changed, in Result.Output.
+	Screenshots []Shot `json:"screenshots"`
+}
+
+// Shot is a screenshot of a check. On an issue test the developer checks
+// each one by hand: Verify says what to look for, Verdict is their answer.
+type Shot struct {
+	File    string `json:"file"`              // file name in Result.Output
+	Verify  string `json:"verify,omitempty"`  // what it shows if the check holds
+	Verdict string `json:"verdict,omitempty"` // "approved", "rejected" or "" (not checked yet)
+	Note    string `json:"note,omitempty"`    // what's wrong, with a rejection
+}
+
+// UnmarshalJSON also reads a bare path: PR tests, and reports stored before
+// shots had a text, give one.
+func (s *Shot) UnmarshalJSON(b []byte) error {
+	var path string
+	if json.Unmarshal(b, &path) == nil {
+		*s = Shot{File: path}
+		return nil
+	}
+	type shot Shot
+	return json.Unmarshal(b, (*shot)(s))
 }
 
 // Result is the report of one UI test run.
@@ -46,10 +67,12 @@ type Result struct {
 	Cleanup      string   `json:"cleanup"`
 	Observations string   `json:"observations"`
 
-	// Issue tests: the comment for the issue, in the team's format, and its
-	// URL once posted.
-	Comment    string `json:"comment,omitempty"`
-	CommentURL string `json:"commentUrl,omitempty"`
+	// Issue tests: the comment for the issue, rendered in the team's format
+	// with the developer's verdicts on the screenshots (see Markdown), and
+	// once posted, its text and URL.
+	Comment    *IssueComment `json:"comment,omitempty"`
+	Posted     string        `json:"posted,omitempty"`
+	CommentURL string        `json:"commentUrl,omitempty"`
 
 	Error    string    `json:"error,omitempty"` // the run failed before Claude reported
 	HeadSHA  string    `json:"headSha"`         // the PR's head, or for an issue the checkout's HEAD
@@ -62,7 +85,7 @@ type Result struct {
 // name isn't one.
 func (r *Result) Screenshot(name string) string {
 	for _, c := range r.Checks {
-		if slices.Contains(c.Screenshots, name) {
+		if slices.ContainsFunc(c.Screenshots, func(s Shot) bool { return s.File == name }) {
 			return filepath.Join(r.Output, filepath.Base(name))
 		}
 	}
@@ -322,11 +345,11 @@ func (t *Tester) runClaude(ctx context.Context, res *Result, system, prompt, sch
 // in res.Output, dropping any that aren't there.
 func keepScreenshots(res *Result) {
 	for i := range res.Checks {
-		var kept []string
-		for _, path := range res.Checks[i].Screenshots {
-			name := filepath.Base(path)
-			if fi, err := os.Stat(filepath.Join(res.Output, name)); err == nil && fi.Mode().IsRegular() {
-				kept = append(kept, name)
+		var kept []Shot
+		for _, shot := range res.Checks[i].Screenshots {
+			shot.File = filepath.Base(shot.File)
+			if fi, err := os.Stat(filepath.Join(res.Output, shot.File)); err == nil && fi.Mode().IsRegular() {
+				kept = append(kept, shot)
 			}
 		}
 		res.Checks[i].Screenshots = kept

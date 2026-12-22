@@ -199,7 +199,7 @@ func (s *Server) handleIssueComment(w http.ResponseWriter, r *http.Request) {
 	body := strings.TrimSpace(r.FormValue("comment"))
 	var err error
 	switch {
-	case res == nil || running:
+	case res == nil || running || res.Comment == nil:
 		err = errors.New("there is no finished test to comment with")
 	case res.CommentURL != "":
 		err = errors.New("the comment is posted already")
@@ -219,7 +219,29 @@ func (s *Server) handleIssueComment(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("comment on %s: %v", ref.key(), err)
 	}
-	s.renderUITest(w, ref, err)
+	s.renderUITest(w, ref, err, autoShot)
+}
+
+// handleShotVerdict records your verdict on a screenshot of an issue's
+// test, then shows the next one you haven't checked.
+func (s *Server) handleShotVerdict(w http.ResponseWriter, r *http.Request) {
+	ref, ok := s.uiTestRef(w, r)
+	if !ok {
+		return
+	}
+	file := r.PathValue("file")
+	err := s.UITest.Judge(ref.key(), file, r.FormValue("verdict"), strings.TrimSpace(r.FormValue("note")))
+	shot := autoShot
+	if res, _, _ := s.UITest.Get(ref.key()); res != nil {
+		shots := shotViews(res)
+		if i := slices.IndexFunc(shots, func(sh shotView) bool { return sh.File == file }); i >= 0 {
+			shot = i
+			if err == nil && r.FormValue("verdict") != "" {
+				shot = nextShot(shots, i)
+			}
+		}
+	}
+	s.renderUITest(w, ref, err, shot)
 }
 
 func parseIssueRef(r *http.Request) (prRef, error) {

@@ -121,3 +121,30 @@ document.addEventListener('change', (event) => {
   if (event.target.name === 'pick') updateCount();
 });
 document.addEventListener('htmx:afterSettle', updateCount);
+
+// --- Screenshot carousel ---
+
+// ← and → move through an issue test's screenshots, a approves the one shown,
+// and r jumps to the note, where Enter rejects it with that note.
+document.addEventListener('keydown', (event) => {
+  const carousel = document.querySelector('.carousel');
+  if (!carousel || event.metaKey || event.ctrlKey || event.altKey) return;
+
+  const note = carousel.querySelector('input[name=note]');
+  if (event.target === note) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      carousel.querySelector('button.reject').click();
+    }
+    return;
+  }
+  if (event.target.closest('input, textarea, select')) return;
+
+  const click = (selector) => { event.preventDefault(); carousel.querySelector(selector)?.click(); };
+  switch (event.key) {
+    case 'ArrowLeft': click('[data-nav=prev]'); break;
+    case 'ArrowRight': click('[data-nav=next]'); break;
+    case 'a': click('button.approve'); break;
+    case 'r': event.preventDefault(); note.focus(); break;
+  }
+});

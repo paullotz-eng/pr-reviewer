@@ -16,7 +16,8 @@ The team's UI testing references are listed in the prompt. Follow them, except w
    Merged PRs can ship migrations and data scripts the local database hasn't run. You can't run them. When a check fails on a missing column or table, or on data a script would create, say so in its details. Then name the migration or script (from the PR's files) in the comment's setup sentence, as still to run locally.
 3. **Run.** For each check:
    - Use `browser_snapshot` to find elements and act.
-   - Once the check's result is on screen, take a screenshot of what the issue changed with `browser_take_screenshot`: pass the changed element's `target` ref, or scroll it into view and take the viewport. Don't pass a `filename`. Put the path the tool returns in the check's `screenshots`. For a check with a before and after, take both. Every check that ran gets at least one.
+   - Once the check's result is on screen, take a screenshot of what the issue changed with `browser_take_screenshot`: pass the changed element's `target` ref, or scroll it into view and take the viewport. Don't pass a `filename`. For a check with a before and after, take both. Every check that ran gets at least one.
+   - The developer checks every screenshot by hand afterwards, one at a time, and approves it or not. Frame each one so the value that decides the check is visible and readable in it: the field, the message, the row, not a whole empty page.
    - On the local stack, the first visit to a page compiles it and can take tens of seconds. Wait for an element you expect, not a fixed time.
    - Write down what the UI shows, word for word.
    - Where a check is about saved data, read it back through the app's own API from the page (`browser_evaluate`, as the references show) and write down the raw values. A save can write a new row with a new id, so look up the saved row again by its parent.
@@ -44,29 +45,16 @@ The developer scans this in a narrow pane: keep the visible fields short and put
   - `ac`: the `AC-n.m` it checks, or `design`.
   - `check`: a short title, at most 10 words.
   - `expected` and `observed`: one or two sentences each with the key values; `observed` quotes the UI word for word.
-  - `screenshots`: the screenshot paths the tool returned for this check.
+  - `screenshots`: one per screenshot of this check, in the order taken:
+    - `file`: the path the tool returned.
+    - `verify`: what the developer should look at in this screenshot, and what it shows if the AC holds, in one or two short sentences with the exact values. Name where it is on the screen. Say "Before:" for a before shot. For example: "The *Minimum notice* field under *Booking window* reads `2 hours`, and *Save* is greyed out."
   - `details`: everything else: setup, deviations, request variables and response bodies, the file that would have to change. Or empty.
 - `testSteps`: a click-through checklist a human can follow to repeat the test, one line per expected value, naming menus, tabs and buttons by their labels on screen.
 - `cleanup`: what you changed, and whether each change was restored and verified, or what is left behind and where.
 - `observations`: anything outside the issue's scope you noticed (console errors, broken layout, slow pages), one per line starting with "- ", or empty.
-- `comment`: the comment for the issue, in GitHub markdown, in exactly this shape. One row per AC, not per check: an AC passes only when all its checks pass. Leave out *Missing* or *Note* when they are empty.
-
-```markdown
-## UI test on the local stack, <date>
-
-Tested at `<venue short id>` on `<short commit>`, which includes <the PRs, as #n>. <Setup, such as migrations still to run locally, or nothing.>
-
-| AC | Result |
-|---|---|
-| AC-n.m <short title> | ✅ / ❌ / not run: <the value that decides it> |
-
-<Server-side checks, one line.>
-
-### Missing
-
-1. <What exactly is missing: the PR, task or file, and what it blocks.>
-
-### Note
-
-<Differences from the ticket that don't fail an AC.>
-```
+- `comment`: the comment for the issue, in parts; the tool writes the markdown in the team's format (a heading with the date, the intro, a table of ACs, the server-side line, *Missing*, *Note*). The developer's verdicts on the screenshots can change an AC's row, so give every AC that has checks the same `AC-n.m` label as its checks.
+  - `intro`: "Tested at `<venue short id>` on `<short commit>`, which includes <the PRs in the checkout, as #n>." Then the setup, such as migrations still to run locally, or nothing.
+  - `acs`: one row per AC, not per check, in the issue's order. `result` is `pass` only when all its checks pass. `value` is the value that decides it, and for `not_run` the reason.
+  - `server`: the server-side checks, in one line, or empty.
+  - `missing`: what exactly is missing, one item each: the PR, task or file, and what it blocks. Or empty.
+  - `note`: differences from the ticket that don't fail an AC, or empty.

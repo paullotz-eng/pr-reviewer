@@ -38,7 +38,7 @@ ui-test-dir = /path/to/checkout/running/the/stack
 ui-test-notes = /path/to/ui-test-notes.md
 ui-test-team = /path/to/team-repo-with-openspec
 test-board = acme/12
-test-status = Ready 2 Test
+test-status = Ready for testing
 ```
 
 - **Search:** typing filters the list (title, author, repo, number). Enter runs a
@@ -101,7 +101,7 @@ test-status = Ready 2 Test
   Claude how to log in and which venue or seed data to use. The tester's
   instructions are in `internal/uitest/prompt.md`.
 
-- **To test:** with `test-board = acme/12` and `test-status = Ready 2 Test`,
+- **To test:** with `test-board = acme/12` and `test-status = Ready for testing`,
   the **To test** view lists the open issues in that Status column of the
   GitHub project board (`gh auth refresh -s read:project` once, so `gh` can
   read boards). Opening one shows the PRs that reference it (`#n` or a link in
@@ -112,10 +112,16 @@ test-status = Ready 2 Test
   `/test-me` workflow without questions: every AC example, and with
   `-ui-test-team` pointing at the team repo, the scenarios of the issue's
   OpenSpec change (the one whose `proposal.md` links the issue) and the
-  `ui-testing` skill's references. Each check shows its `AC-n.m`. The report
-  ends in a comment for the issue in the team's format (AC table, Missing,
-  Note): edit it, then **Post on the issue**. Nothing is posted before you
-  click. Claude can't run commands here, so migrations a PR ships aren't run
+  `ui-testing` skill's references. Each check shows its `AC-n.m`.
+  Afterwards a carousel shows the screenshots one at a time: the AC and check,
+  what to look for in it (Claude writes this per screenshot), and what was
+  expected and seen. **Looks right** or **Not right** (with a note on what's
+  wrong) moves on to the next unchecked one; ← → browse, `a` approves, `r`
+  jumps to the note and Enter rejects. Your verdicts set the AC rows of the
+  comment for the issue, which the app writes in the team's format (AC table,
+  Missing, Note): one rejected screenshot fails the AC with your note, all
+  approved pass it, marked "checked by hand". Edit the comment last, then
+  **Post on the issue**. Nothing is posted before you click. Claude can't run commands here, so migrations a PR ships aren't run
   for it: it names them when a check fails on them. The instructions are in
   `internal/uitest/issue.md`.
 - **Plan usage:** the sidebar shows how much of your Claude 5-hour and weekly

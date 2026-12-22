@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -156,12 +157,136 @@ func (t *Tester) StartIssue(ctx context.Context, repo string, n int) error {
 
 // MarkCommented records the comment as posted on the issue.
 func (t *Tester) MarkCommented(key, body, url string) {
+	t.update(key, func(r *Result) { r.Posted, r.CommentURL = body, url })
+}
+
+// Judge records the developer's verdict on a screenshot of an issue's last
+// test: "approved", "rejected" (with a note saying what's wrong) or "" to undo.
+func (t *Tester) Judge(key, file, verdict, note string) error {
+	if verdict != "approved" && verdict != "rejected" && verdict != "" {
+		return fmt.Errorf("unknown verdict %q", verdict)
+	}
+	if verdict != "rejected" {
+		note = ""
+	}
+	found := false
+	t.update(key, func(r *Result) {
+		for i := range r.Checks {
+			for j := range r.Checks[i].Screenshots {
+				if sh := &r.Checks[i].Screenshots[j]; sh.File == file {
+					sh.Verdict, sh.Note, found = verdict, note, true
+				}
+			}
+		}
+	})
+	if !found {
+		return fmt.Errorf("no screenshot %s in the last test", file)
+	}
+	return nil
+}
+
+// update changes a stored report. It changes a copy, so reports handed out
+// by Get, which share their checks with the stored one, don't change under
+// their reader.
+func (t *Tester) update(key string, change func(r *Result)) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if r := t.results[key]; r != nil {
-		r.Comment, r.CommentURL = body, url
-		t.table.Put(key, r)
+	old := t.results[key]
+	if old == nil || t.running == key {
+		return
 	}
+	r := *old
+	r.Checks = slices.Clone(old.Checks)
+	for i := range r.Checks {
+		r.Checks[i].Screenshots = slices.Clone(r.Checks[i].Screenshots)
+	}
+	change(&r)
+	t.results[key] = &r
+	t.table.Put(key, &r)
+}
+
+// IssueComment is what the comment on an issue says, in parts, so the
+// developer's verdicts on the screenshots can change its AC rows.
+type IssueComment struct {
+	Intro   string     `json:"intro"`   // "Tested at `venue` on `commit`, which includes #1, #2." and the setup
+	ACs     []ACResult `json:"acs"`     // one row per AC
+	Server  string     `json:"server"`  // the server-side checks, one line
+	Missing []string   `json:"missing"` // what exactly is missing
+	Note    string     `json:"note"`    // differences from the ticket that don't fail an AC
+}
+
+// ACResult is one AC's row in the comment.
+type ACResult struct {
+	AC     string `json:"ac"` // AC-n.m, as the checks label it
+	Title  string `json:"title"`
+	Result string `json:"result"` // pass | fail | not_run
+	Value  string `json:"value"`  // the value that decides it
+}
+
+// Markdown is the comment for the issue, in the team's /test-me format. The
+// developer's verdicts on the screenshots of an AC's checks decide its row:
+// one rejected screenshot fails it, and all approved pass it.
+func (r *Result) Markdown() string {
+	c := r.Comment
+	if c == nil {
+		return ""
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "## UI test on the local stack, %s\n\n%s\n\n", r.Finished.Format("2006-01-02"), strings.TrimSpace(c.Intro))
+	b.WriteString("| AC | Result |\n|---|---|\n")
+	checked, shots := 0, 0
+	for _, ac := range c.ACs {
+		result, value := ac.Result, ac.Value
+		approved, rejected, total := 0, []string{}, 0
+		for _, ch := range r.Checks {
+			if ch.AC != ac.AC {
+				continue
+			}
+			for _, sh := range ch.Screenshots {
+				total++
+				switch sh.Verdict {
+				case "approved":
+					approved++
+				case "rejected":
+					rejected = append(rejected, or(sh.Note, "not as expected in the screenshot"))
+				}
+			}
+		}
+		checked += approved + len(rejected)
+		shots += total
+		switch {
+		case len(rejected) > 0:
+			result, value = "fail", "checked by hand: "+strings.Join(rejected, "; ")
+		case total > 0 && approved == total:
+			result, value = "pass", value+" (checked by hand)"
+		}
+		mark := map[string]string{"pass": "✅", "fail": "❌"}[result]
+		if mark == "" {
+			mark = "not run:"
+		}
+		fmt.Fprintf(&b, "| %s %s | %s %s |\n", ac.AC, cell(ac.Title), mark, cell(value))
+	}
+	if shots > 0 && checked > 0 {
+		fmt.Fprintf(&b, "\nScreenshots checked by hand: %d of %d.\n", checked, shots)
+	}
+	if s := strings.TrimSpace(c.Server); s != "" {
+		fmt.Fprintf(&b, "\n%s\n", s)
+	}
+	if len(c.Missing) > 0 {
+		b.WriteString("\n### Missing\n\n")
+		for i, m := range c.Missing {
+			fmt.Fprintf(&b, "%d. %s\n", i+1, strings.TrimSpace(m))
+		}
+	}
+	if s := strings.TrimSpace(c.Note); s != "" {
+		fmt.Fprintf(&b, "\n### Note\n\n%s\n", s)
+	}
+	return b.String()
+}
+
+// cell keeps text on one line of a markdown table.
+func cell(s string) string {
+	return strings.NewReplacer("|", "\\|", "\n", " ").Replace(strings.TrimSpace(s))
 }
 
 func (t *Tester) issuePrompt(p *IssuePlan, notes string, now time.Time) string {
@@ -216,11 +341,52 @@ func (t *Tester) references() []string {
 //go:embed issue.md
 var issueSystemPrompt string
 
-// issueSchema is the PR report's schema, with the AC of each check and the
-// comment for the issue.
-var issueSchema = strings.NewReplacer(
-	`"required": ["summary", "checks",`, `"required": ["summary", "comment", "checks",`,
-	`"summary": {"type": "string"},`, `"summary": {"type": "string"}, "comment": {"type": "string"},`,
-	`"required": ["check", "expected",`, `"required": ["ac", "check", "expected",`,
-	`"check": {"type": "string"},`, `"ac": {"type": "string"}, "check": {"type": "string"},`,
-).Replace(schema)
+// issueSchema is the PR report's schema, with the AC of each check, a text
+// per screenshot saying what to look for, and the comment in parts.
+const issueSchema = `{
+  "type": "object",
+  "required": ["summary", "checks", "testSteps", "cleanup", "observations", "comment"],
+  "properties": {
+    "summary": {"type": "string"},
+    "checks": {"type": "array", "items": {
+      "type": "object",
+      "required": ["ac", "check", "expected", "observed", "result", "details", "screenshots"],
+      "properties": {
+        "ac": {"type": "string"},
+        "check": {"type": "string"},
+        "expected": {"type": "string"},
+        "observed": {"type": "string"},
+        "result": {"type": "string", "enum": ["pass", "fail", "not_run"]},
+        "details": {"type": "string"},
+        "screenshots": {"type": "array", "items": {
+          "type": "object",
+          "required": ["file", "verify"],
+          "properties": {"file": {"type": "string"}, "verify": {"type": "string"}}
+        }}
+      }
+    }},
+    "testSteps": {"type": "array", "items": {"type": "string"}},
+    "cleanup": {"type": "string"},
+    "observations": {"type": "string"},
+    "comment": {
+      "type": "object",
+      "required": ["intro", "acs", "server", "missing", "note"],
+      "properties": {
+        "intro": {"type": "string"},
+        "acs": {"type": "array", "items": {
+          "type": "object",
+          "required": ["ac", "title", "result", "value"],
+          "properties": {
+            "ac": {"type": "string"},
+            "title": {"type": "string"},
+            "result": {"type": "string", "enum": ["pass", "fail", "not_run"]},
+            "value": {"type": "string"}
+          }
+        }},
+        "server": {"type": "string"},
+        "missing": {"type": "array", "items": {"type": "string"}},
+        "note": {"type": "string"}
+      }
+    }
+  }
+}`

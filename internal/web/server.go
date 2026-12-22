@@ -117,6 +117,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("POST /issue/{owner}/{name}/{n}/uitest/stop", s.handleUITestStop)
 	mux.HandleFunc("GET /issue/{owner}/{name}/{n}/uitest/shot/{file}", s.handleUITestShot)
 	mux.HandleFunc("POST /issue/{owner}/{name}/{n}/comment", s.handleIssueComment)
+	mux.HandleFunc("POST /issue/{owner}/{name}/{n}/uitest/shots/{file}", s.handleShotVerdict)
 	return mux
 }
 
@@ -194,6 +195,7 @@ var templateFuncs = template.FuncMap{
 	"ownerGroupsByNeed": ownerGroupsByNeed,
 	"mergeState":        mergeState,
 	"approvalsText":     approvalsText,
+	"inc":               func(i int) int { return i + 1 },
 }
 
 // plural is "1 thread", "2 threads".

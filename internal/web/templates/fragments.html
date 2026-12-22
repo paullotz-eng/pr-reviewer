@@ -159,6 +159,8 @@
   <p class="uitest-summary">{{.}}</p>
   {{- end}}
 
+  {{- with $.Shot}}{{template "carousel" $}}{{end}}
+
   <div class="checks">
     {{- range $.Checks}}
     <details class="check"{{if ne .Result "pass"}} open{{end}}>
@@ -175,7 +177,7 @@
       {{- with .Screenshots}}
       <div class="shots">
         {{- range .}}
-        <a href="{{$.Base}}/uitest/shot/{{.}}" target="_blank" title="Open full size"><img src="{{$.Base}}/uitest/shot/{{.}}" alt="screenshot" loading="lazy"></a>
+        <a href="{{$.Base}}/uitest/shot/{{.File}}" target="_blank" title="{{or .Verify "Open full size"}}"><img src="{{$.Base}}/uitest/shot/{{.File}}" alt="screenshot" loading="lazy"></a>
         {{- end}}
       </div>
       {{- end}}
@@ -186,7 +188,7 @@
     {{- end}}
   </div>
 
-  {{- if and $.Issue .Comment}}
+  {{- if and $.Issue $.Comment}}
   <form class="issue-comment" hx-post="{{$.Base}}/comment" hx-target="#uitest" hx-swap="outerHTML" hx-disabled-elt="find button">
     <div class="answer-head">
       <span class="uitest-label">Comment for the issue</span>
@@ -195,9 +197,12 @@
       {{- end}}
     </div>
     {{- if .CommentURL}}
-    <div class="body">{{.Comment}}</div>
+    <div class="body">{{$.Comment}}</div>
     {{- else}}
-    <textarea class="edit" name="comment" aria-label="Comment for the issue">{{.Comment}}</textarea>
+    {{- if lt $.Reviewed (len $.Shots)}}
+    <p class="meta">{{$.Reviewed}} of {{len $.Shots}} screenshots checked. Your verdicts set the AC rows: check them first, an edit here is lost when you give one.</p>
+    {{- end}}
+    <textarea class="edit" name="comment" aria-label="Comment for the issue">{{$.Comment}}</textarea>
     <div class="actions">
       <button class="primary">Post on the issue</button>
       <button type="button" onclick="copyText(this, this.closest('form').querySelector('textarea'))">Copy</button>
@@ -220,6 +225,62 @@
   {{- end}}
   {{- end}}
 </section>
+{{- end}}
+
+
+{{/*
+  One screenshot of an issue's test at a time: what to look for, the check
+  it belongs to, and your verdict, which sets the AC's row in the comment.
+*/}}
+{{define "carousel" -}}
+{{- $sh := .Shot}}
+<div class="carousel" data-verdict="{{$sh.Verdict}}">
+  <div class="carousel-head">
+    <span class="uitest-label">Check the screenshots</span>
+    <span class="meta">{{.Reviewed}} of {{len .Shots}} checked</span>
+    <span class="carousel-nav">
+      <button type="button" data-nav="prev" title="Previous (←)" hx-get="{{.Base}}/uitest?shot={{.Prev}}" hx-target="#uitest" hx-swap="outerHTML">‹</button>
+      <span class="meta">{{inc $sh.Index}} / {{len .Shots}}</span>
+      <button type="button" data-nav="next" title="Next (→)" hx-get="{{.Base}}/uitest?shot={{.Next}}" hx-target="#uitest" hx-swap="outerHTML">›</button>
+    </span>
+  </div>
+
+  <div class="carousel-check">
+    {{- with $sh.Check.AC}}<span class="ac">{{.}}</span>{{end}}
+    <b>{{$sh.Check.Check}}</b>
+    <span class="pill {{$sh.Check.Result}}" title="Claude's result">{{if eq $sh.Check.Result "not_run"}}not run{{else}}{{$sh.Check.Result}}{{end}}</span>
+  </div>
+  {{- with $sh.Verify}}
+  <p class="verify"><span class="uitest-label">Look for</span> {{.}}</p>
+  {{- end}}
+
+  <a class="carousel-img" href="{{.Base}}/uitest/shot/{{$sh.File}}" target="_blank" title="Open full size">
+    <img src="{{.Base}}/uitest/shot/{{$sh.File}}" alt="screenshot of {{$sh.Check.Check}}">
+  </a>
+
+  <form class="verdict-form" hx-post="{{.Base}}/uitest/shots/{{$sh.File}}" hx-target="#uitest" hx-swap="outerHTML" hx-disabled-elt="find button">
+    <button name="verdict" value="approved" class="approve{{if eq $sh.Verdict "approved"}} chosen{{end}}" title="Looks right (a)">✓ Looks right</button>
+    <button name="verdict" value="rejected" class="reject{{if eq $sh.Verdict "rejected"}} chosen{{end}}" title="Not right (r, type, Enter)">✗ Not right</button>
+    <input type="text" name="note" value="{{$sh.Note}}" placeholder="If it's not right: what's wrong? Goes into the comment" aria-label="What's wrong">
+    {{- if $sh.Verdict}}
+    <button name="verdict" value="" title="Clear your verdict">Undo</button>
+    {{- end}}
+  </form>
+
+  <div class="compare">
+    <div><h5>Expected</h5><p>{{$sh.Check.Expected}}</p></div>
+    <div class="observed {{$sh.Check.Result}}"><h5>Claude saw</h5><p>{{$sh.Check.Observed}}</p></div>
+  </div>
+
+  <div class="carousel-thumbs">
+    {{- range .Shots}}
+    <button type="button" class="thumb{{if eq .Index $sh.Index}} current{{end}} {{.Verdict}}" title="{{.Check.AC}} {{.Check.Check}}"
+            hx-get="{{$.Base}}/uitest?shot={{.Index}}" hx-target="#uitest" hx-swap="outerHTML">
+      <img src="{{$.Base}}/uitest/shot/{{.File}}" alt="" loading="lazy">
+    </button>
+    {{- end}}
+  </div>
+</div>
 {{- end}}
 
 

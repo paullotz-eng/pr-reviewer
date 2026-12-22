@@ -70,15 +70,46 @@ func TestIssueSchema(t *testing.T) {
 	var s struct {
 		Required   []string
 		Properties struct {
-			Comment *struct{}
-			Checks  struct{ Items struct{ Required []string } }
+			Comment *struct{ Required []string }
+			Checks  struct {
+				Items struct {
+					Required   []string
+					Properties struct {
+						Screenshots struct{ Items struct{ Required []string } }
+					}
+				}
+			}
 		}
 	}
 	if err := json.Unmarshal([]byte(issueSchema), &s); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(s.Required, ","), "comment") || s.Properties.Comment == nil ||
-		s.Properties.Checks.Items.Required[0] != "ac" {
-		t.Errorf("issue schema lacks comment or ac:\n%s", issueSchema)
+	if s.Properties.Comment == nil || s.Properties.Checks.Items.Required[0] != "ac" ||
+		strings.Join(s.Properties.Checks.Items.Properties.Screenshots.Items.Required, ",") != "file,verify" {
+		t.Errorf("issue schema lacks the comment, ac or screenshot texts:\n%s", issueSchema)
+	}
+}
+
+// Old reports and PR tests give screenshots as bare paths.
+func TestShotFromPath(t *testing.T) {
+	var c Check
+	if err := json.Unmarshal([]byte(`{"screenshots": ["/out/a.png", {"file": "b.png", "verify": "v"}]}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Screenshots[0].File != "/out/a.png" || c.Screenshots[1].Verify != "v" {
+		t.Errorf("got %+v", c.Screenshots)
+	}
+}
+
+// Without screenshot verdicts, the comment keeps Claude's results; a table
+// cell can't break the table.
+func TestMarkdownWithoutVerdicts(t *testing.T) {
+	r := &Result{Comment: &IssueComment{Intro: "Tested.", ACs: []ACResult{
+		{AC: "AC-1", Title: "a | b", Result: "not_run", Value: "needs a\nterminal"},
+	}}}
+	md := r.Markdown()
+	if !strings.Contains(md, "| AC-1 a \\| b | not run: needs a terminal |") || strings.Contains(md, "checked by hand") ||
+		strings.Contains(md, "### Missing") {
+		t.Errorf("got:\n%s", md)
 	}
 }

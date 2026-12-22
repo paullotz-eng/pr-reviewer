@@ -1109,12 +1109,6 @@ details.activity h5 {
 
 /* --- To test: issues --- */
 
-.check > summary .ac {
-  flex: none;
-  color: var(--muted);
-  font: 12px var(--mono);
-}
-
 .issue-comment {
   margin-top: 12px;
   padding-top: 10px;
@@ -1135,3 +1129,115 @@ details.activity h5 {
 .plan .checks a {
   font-family: var(--mono);
 }
+
+/* The carousel: an issue test's screenshots, checked by hand one at a time. */
+
+.carousel {
+  margin: 10px 0 14px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.carousel[data-verdict="approved"] { border-color: var(--green-dim); }
+.carousel[data-verdict="rejected"] { border-color: var(--red); }
+
+.carousel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.carousel-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.carousel-nav button {
+  padding: 0 10px;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.carousel-img {
+  display: block;
+  text-align: center;
+  background: var(--bg);
+  border-radius: 6px;
+}
+
+.carousel-img img {
+  max-width: 100%;
+  max-height: 42vh;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.carousel-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.carousel .ac,
+.check > summary .ac {
+  flex: none;
+  color: var(--muted);
+  font: 12px var(--mono);
+}
+
+.verify {
+  margin: 8px 0;
+  padding: 6px 10px;
+  border-left: 3px solid var(--blue);
+  background: #1f6feb1a;
+}
+
+.verify .uitest-label {
+  margin-right: 6px;
+}
+
+.verdict-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 8px 0 4px;
+}
+
+.verdict-form input[type="text"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.verdict-form .approve.chosen { background: var(--green-dim); color: #fff; }
+.verdict-form .reject.chosen  { background: var(--red); color: #fff; }
+
+.carousel-thumbs {
+  display: flex;
+  gap: 6px;
+  margin-top: 10px;
+  overflow-x: auto;
+}
+
+.carousel-thumbs .thumb {
+  flex: none;
+  padding: 0;
+  border: 2px solid var(--border);
+  border-radius: 4px;
+  opacity: 0.6;
+}
+
+.carousel-thumbs .thumb img {
+  display: block;
+  width: 64px;
+  height: 40px;
+  object-fit: cover;
+}
+
+.carousel-thumbs .thumb.current  { opacity: 1; border-color: var(--blue); }
+.carousel-thumbs .thumb.approved { border-color: var(--green-dim); }
+.carousel-thumbs .thumb.rejected { border-color: var(--red); }

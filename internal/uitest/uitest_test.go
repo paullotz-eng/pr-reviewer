@@ -39,12 +39,12 @@ func TestStartRefusesOtherRepos(t *testing.T) {
 func TestKeepScreenshots(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "page-1.png"), []byte("png"), 0o600)
-	res := &Result{Output: dir, Checks: []Check{{Screenshots: []string{
-		filepath.Join(dir, "page-1.png"), // as the tool reports it
-		"/elsewhere/page-2.png",          // not in the output dir
+	res := &Result{Output: dir, Checks: []Check{{Screenshots: []Shot{
+		{File: filepath.Join(dir, "page-1.png"), Verify: "v"}, // as the tool reports it
+		{File: "/elsewhere/page-2.png"},                       // not in the output dir
 	}}}}
 	keepScreenshots(res)
-	if got := res.Checks[0].Screenshots; len(got) != 1 || got[0] != "page-1.png" {
+	if got := res.Checks[0].Screenshots; len(got) != 1 || got[0] != (Shot{File: "page-1.png", Verify: "v"}) {
 		t.Errorf("got %v, want [page-1.png]", got)
 	}
 	if res.Screenshot("page-1.png") == "" || res.Screenshot("../uitests.json") != "" {
