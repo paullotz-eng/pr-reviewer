@@ -97,7 +97,8 @@ test-status = Ready for testing
   when the checkout doesn't contain the PR head, or the URL doesn't answer.
   Claude then turns the PR and the acceptance criteria of its linked issues
   into checks, and runs them in a Playwright browser window you can watch
-  (`npx @playwright/mcp`, so Node must be on your PATH). It restores any data
+  (`npx @playwright/mcp`, so Node must be on your PATH; the Chromium build it
+  needs is downloaded before the test if it's missing). It restores any data
   it changes and switches off emails. You get a check/expected/observed
   table with a screenshot of what the PR changed for each check (click to
   enlarge), steps to repeat the test by hand, and what was cleaned up. One test

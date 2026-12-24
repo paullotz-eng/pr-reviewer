@@ -302,11 +302,32 @@ func (t *Tester) notes() (string, error) {
 	return string(b), err
 }
 
+// playwrightMCP is the npm package of the MCP server that drives the browser.
+const playwrightMCP = "@playwright/mcp@latest"
+
+// installBrowser downloads the Chromium build that the current Playwright MCP
+// needs, if it's missing. Each release can need a newer one, and the MCP has no
+// tool for Claude to install it.
+func installBrowser(ctx context.Context, dir string) error {
+	// --no-remove keeps the builds other projects use.
+	cmd := exec.CommandContext(ctx, "npx", "-y", playwrightMCP, "install-browser", "chromium", "--no-shell", "--no-remove", "--no-progress")
+	cmd.Dir = dir
+	cmd.WaitDelay = 5 * time.Second // npx's children can keep the output open after a stop
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("installing the Playwright browser: %w\n%s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // runClaude has Claude run a test with the Playwright MCP and reads its
 // report into res. Claude can read the checkout, and the dirs in addDirs.
 func (t *Tester) runClaude(ctx context.Context, res *Result, system, prompt, schema string, addDirs []string) error {
 	os.RemoveAll(res.Output) // the last run's screenshots
 	if err := os.MkdirAll(res.Output, 0o700); err != nil {
+		return err
+	}
+
+	if err := installBrowser(ctx, res.Output); err != nil {
 		return err
 	}
 
@@ -318,7 +339,7 @@ func (t *Tester) runClaude(ctx context.Context, res *Result, system, prompt, sch
 			"command": "npx",
 			// Playwright's own Chromium ("Google Chrome for Testing"), not your Chrome,
 			// so a window manager can keep it apart from your browser.
-			"args": []string{"-y", "@playwright/mcp@latest", "--browser", "chromium", "--isolated", "--ignore-https-errors", "--output-dir", res.Output},
+			"args": []string{"-y", playwrightMCP, "--browser", "chromium", "--isolated", "--ignore-https-errors", "--output-dir", res.Output},
 		},
 	}})
 	out, err := t.opts.Claude.Run(ctx, claude.Request{
