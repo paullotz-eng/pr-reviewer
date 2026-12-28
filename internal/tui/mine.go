@@ -112,6 +112,9 @@ func (m *model) mineItem(pr prlist.MineItem, selected bool) string {
 	if pr.Unresolved > 0 && (pr.Merge == nil || !pr.Merge.ThreadsBlock()) { // else it's in what's missing
 		meta = append(meta, plural(pr.Unresolved, "open thread"))
 	}
+	if s := m.mergeStatus(pr.Key()); s != "" {
+		meta = append(meta, s)
+	}
 	if s := m.reviewStatus(pr.Key(), pr.Status, pr.StatusKind); s != "" {
 		meta = append(meta, s)
 	}
@@ -133,6 +136,9 @@ func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	pr := l.items[l.index()]
+	if cmd, ok := m.mergeKey(pr.Key(), k.String()); ok {
+		return cmd
+	}
 	half := max(1, m.bodyHeight()/2)
 	switch k.String() {
 	case "esc", "h", "left":
@@ -152,6 +158,8 @@ func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
 	case "r":
 		l.loading, l.threadsLoading = true, true
 		return tea.Batch(m.loadMine(true), m.loadThreads(pr.PR))
+	case "c":
+		return m.resolveConflicts(pr)
 	case "u":
 		return m.openPRTest(pr.PR)
 	case "v":
@@ -171,6 +179,9 @@ func (m *model) minePRView() (head, body, keys string) {
 		return bold.Render("My PRs"), faint.Render("This PR isn't open anymore."), "esc back"
 	}
 	pr := l.items[l.index()]
+	if pr.MergeState == "DIRTY" {
+		keys = "c resolve conflicts · " + strings.TrimPrefix(keys, "j/k scroll · ")
+	}
 	head = spread(m.width, bold.Render(oneLine(pr.Title)), faint.Render(pr.Key()))
 	lines := m.minePRLines(pr)
 	h := m.bodyHeight()
@@ -196,6 +207,10 @@ func (m *model) minePRLines(pr prlist.MineItem) []string {
 	}
 	add(state)
 	add("")
+	if s := m.mergeLines(pr.Key(), width); s != "" {
+		add(s)
+		add("")
+	}
 	switch pr.Checks {
 	case "SUCCESS":
 		check(true, "checks passed")
@@ -206,7 +221,7 @@ func (m *model) minePRLines(pr prlist.MineItem) []string {
 	}
 	switch pr.MergeState {
 	case "DIRTY":
-		check(false, "has merge conflicts")
+		check(false, "has merge conflicts: c has Claude resolve them")
 	case "BEHIND":
 		check(false, "is behind its base branch")
 	}

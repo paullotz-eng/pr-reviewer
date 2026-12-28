@@ -13,15 +13,17 @@ import (
 )
 
 // Reviewer runs reviews, one at a time per PR, and keeps their results on disk.
+// It also resolves merge conflicts, see conflicts.go.
 type Reviewer struct {
-	opts  Options
-	store *store
-	runs  *runner[*Review]
+	opts   Options
+	store  *store
+	runs   *runner[*Review]
+	merges *runner[*Merge]
 }
 
 // NewReviewer returns a reviewer that keeps reviews in d.
 func NewReviewer(opts Options, d *db.DB) *Reviewer {
-	return &Reviewer{opts: opts, store: loadStore(d), runs: newRunner[*Review]()}
+	return &Reviewer{opts: opts, store: loadStore(d), runs: newRunner[*Review](), merges: newRunner[*Merge]()}
 }
 
 // Review runs a review of a PR (or waits for the one already running) and
@@ -70,8 +72,11 @@ func (r *Reviewer) Status(key string) (text, kind string) {
 	return status(r.Stored(key), r.Running(key))
 }
 
-// Wait blocks until no review is running, or the timeout passes.
-func (r *Reviewer) Wait(timeout time.Duration) { r.runs.wait(timeout) }
+// Wait blocks until no review or merge is running, or the timeout passes.
+func (r *Reviewer) Wait(timeout time.Duration) {
+	r.runs.wait(timeout)
+	r.merges.wait(timeout)
+}
 
 func status(rev *Review, running bool) (text, kind string) {
 	switch {

@@ -54,6 +54,8 @@ var shortcuts = []struct {
 		{"n / N", "next / previous file"},
 	}},
 	{"One of my PRs", []shortcut{
+		{"c", "have Claude resolve its merge conflicts"},
+		{"y / d / n", "then: push the merge / see the changes / drop it"},
 		{"v", "have Claude review it (nothing is posted)"},
 		{"u", "the UI test of this PR"},
 		{"r", "refresh"},

@@ -71,6 +71,7 @@ type model struct {
 	jobs          map[string]*jobModel    // by key: your edits stay when you leave
 	jobFrom       screen                  // where you opened it
 	testing       string                  // key of what is being tested, "" = nothing
+	merges        map[string]*mergeModel  // by PR key: conflicts being resolved, or waiting for your OK
 	open          *reviewModel            // the PR shown, nil on the list
 	opened        map[string]*reviewModel // by PR key: what you ticked and edited stays when you leave
 	diff          diffModel
@@ -91,6 +92,7 @@ func newModel(ctx context.Context, a App) *model {
 		test:   testModel{loading: true},
 		opened: map[string]*reviewModel{},
 		jobs:   map[string]*jobModel{},
+		merges: map[string]*mergeModel{},
 	}
 }
 
@@ -175,6 +177,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.gotMine(msg)
 	case boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg:
 		return m, m.testUpdate(msg)
+	case mergedMsg:
+		m.gotMerged(msg)
+	case pushedMsg:
+		return m, m.gotPushed(msg)
 	case threadsMsg:
 		if msg.key == m.mine.cursor {
 			m.mine.threadsLoading, m.mine.threads, m.mine.threadsErr = false, msg.threads, msg.err
@@ -270,6 +276,13 @@ func (m *model) quit() tea.Cmd {
 			edits++
 		}
 	}
+	for _, mg := range m.merges {
+		if mg.running || mg.pushing {
+			running++
+		} else if mg.res != nil {
+			edits++
+		}
+	}
 	if m.Tester.Running() != "" {
 		running++
 	}
@@ -277,7 +290,7 @@ func (m *model) quit() tea.Cmd {
 		return tea.Quit
 	}
 	m.quitting = true
-	m.status = fmt.Sprintf("%s running, %s not posted: press again to quit anyway", plural(running, "job"), plural(edits, "edit"))
+	m.status = fmt.Sprintf("%s running, %s not posted or pushed: press again to quit anyway", plural(running, "job"), plural(edits, "change"))
 	return nil
 }
 
@@ -331,6 +344,11 @@ func (m *model) busy() bool {
 	}
 	for _, j := range m.jobs {
 		if j.planLoading || j.starting || j.posting {
+			return true
+		}
+	}
+	for _, mg := range m.merges {
+		if mg.running || mg.pushing {
 			return true
 		}
 	}

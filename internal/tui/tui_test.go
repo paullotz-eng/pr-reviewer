@@ -113,7 +113,7 @@ func run(m *model, cmd tea.Cmd) {
 			run(m, c)
 		}
 	case listMsg, mineMsg, threadsMsg, reviewMsg, postedMsg, diffMsg, editedMsg,
-		boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg:
+		boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg, mergedMsg, pushedMsg:
 		_, next := m.Update(msg)
 		run(m, next)
 	}
@@ -330,6 +330,37 @@ func TestStartTest(t *testing.T) {
 	shows(t, m, "Not tested yet", "acme/shop#1")
 	press(m, "esc")
 	shows(t, m, "First finding")
+}
+
+// Resolved conflicts wait for you: y pushes them, n drops them.
+func TestConflicts(t *testing.T) {
+	m, _ := newTestModel(t)
+	press(m, "2", "j", "enter", "c")
+	shows(t, m, "has no merge conflicts")
+	m.mine.items[1].MergeState = "DIRTY"
+	press(m, "c") // there is no clone here
+	shows(t, m, "c resolve conflicts", "c tries again")
+
+	key := "acme/shop#7"
+	res := &review.Merge{Branch: "feat", Summary: "Both renamed it.", Unpushed: 2, Resolved: []review.Resolution{
+		{File: "a.go", Why: "kept both", Sure: true}, {File: "b.go", Why: "guessed the limit"}}}
+	press(m, "esc")
+	m.Update(mergedMsg{key: key, res: res})
+	shows(t, m, "are resolved: open it in My PRs", "conflicts resolved, not pushed yet")
+	press(m, "enter")
+	shows(t, m, "Both renamed it.", "✓ a.go", "? b.go", "check this: guessed the limit", "has 2 commits that the PR doesn't", "Push it to feat?")
+	press(m, "q")
+	shows(t, m, "1 change not posted or pushed")
+	m.Update(pushedMsg{key, review.ErrMoved})
+	shows(t, m, "nothing was pushed", "c tries again")
+	m.Update(mergedMsg{key: key, res: res})
+	press(m, "n")
+	if shows(t, m, "nothing was pushed"); m.merges[key] != nil {
+		t.Error("n should drop the merge")
+	}
+	m.Update(mergedMsg{key: key, res: res})
+	m.Update(pushedMsg{key: key})
+	shows(t, m, "✓ pushed to feat")
 }
 
 // README.md lists the same shortcuts as the help screen.

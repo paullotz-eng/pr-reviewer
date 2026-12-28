@@ -86,6 +86,8 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 
 | Key | What it does |
 |---|---|
+| `c` | have Claude resolve its merge conflicts |
+| `y / d / n` | then: push the merge / see the changes / drop it |
 | `v` | have Claude review it (nothing is posted) |
 | `u` | the UI test of this PR |
 | `r` | refresh |
@@ -187,6 +189,14 @@ tested-status = Ready for deployment
   can merge first. Opening one shows its checklist and its unresolved review
   threads. `v` has Claude review it like a teammate would; nothing is posted on
   your own PRs.
+- **Merge conflicts:** `c` on a PR with conflicts merges its base branch into it,
+  in a temporary checkout of your local clone (`-clones`), so your own checkout
+  isn't touched. Claude decides each conflict and can only read; the app applies
+  that and commits the merge. You see what was kept and why, and what Claude
+  wasn't sure of; `d` shows the changes. Nothing is pushed before you press `y`,
+  and commits pushed to the PR meanwhile are never overwritten. The merge isn't
+  compiled or tested locally: the PR's checks do that. Conflicts in binary files
+  are left to you.
 - **Merge requirements:** each of your PRs says what it still needs before it
   can merge (`needs …` in the list, the full checklist on its page), or `✓ ready to merge`
   once GitHub would merge it: no conflicts, required checks passed and every
@@ -255,7 +265,8 @@ tested-status = Ready for deployment
 - **Stopping:** quitting stops running reviews and tests cleanly, ending their
   `claude` process and removing their checkout. Checkouts left behind by a hard
   kill are removed at the next start, once they are 20 minutes old.
-- **Instructions for Claude:** `prompt.md` in `internal/review/`, and `prompt.md`
+- **Instructions for Claude:** `prompt.md` and `conflicts.md` in
+  `internal/review/`, and `prompt.md`
   (PRs) and `issue.md` (issues) in `internal/uitest/`. They are embedded at build
   time.
 
@@ -267,7 +278,8 @@ internal/github/       everything that talks to GitHub, through the gh CLI
 internal/db/           the SQLite database: a table of JSON records per kind
 internal/claude/       running the claude CLI, and the plan usage it reports
 internal/review/       reviewing a PR: prompts, challenger, comment format,
-                       checkout of the PR head, stored reviews, posting
+                       checkout of the PR head, stored reviews, posting; and
+                       resolving merge conflicts
 internal/watch/        auto-reviewing new team PRs and PRs linked in Slack
 internal/uitest/       testing a PR, or an issue with its PRs, in a browser on
                        your local stack, and the HTML report

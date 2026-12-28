@@ -16,7 +16,9 @@ type PRDetails struct {
 	BaseRefName string `json:"baseRefName"`
 	HeadRefName string `json:"headRefName"`
 	HeadRefOid  string `json:"headRefOid"`
-	Files       []struct {
+	// IsCrossRepository: the PR comes from a fork.
+	IsCrossRepository bool `json:"isCrossRepository"`
+	Files             []struct {
 		Path string `json:"path"`
 	} `json:"files"`
 	Author struct {
@@ -30,7 +32,7 @@ type PRDetails struct {
 // Details returns what a review needs to know about a PR.
 func Details(ctx context.Context, repo string, n int) (*PRDetails, error) {
 	out, err := gh(ctx, nil, "pr", "view", strconv.Itoa(n), "-R", repo,
-		"--json", "title,body,author,baseRefName,headRefName,headRefOid,files,closingIssuesReferences")
+		"--json", "title,body,author,baseRefName,headRefName,headRefOid,isCrossRepository,files,closingIssuesReferences")
 	if err != nil {
 		return nil, err
 	}

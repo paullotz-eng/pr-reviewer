@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -73,9 +74,16 @@ func remoteMatches(url, repo string) bool {
 }
 
 // git runs git in dir with hooks disabled, so checkouts don't trigger husky & co.
+// Paths mean exactly that file: "[id]" in one is no pattern.
 func git(ctx context.Context, dir string, args ...string) error {
-	noHooks := []string{"-C", dir, "-c", "core.hooksPath=/dev/null"}
-	cmd := exec.CommandContext(ctx, "git", append(noHooks, args...)...)
+	return runGit(ctx, dir, nil, args...)
+}
+
+func runGit(ctx context.Context, dir string, stdout io.Writer, args ...string) error {
+	common := []string{"-C", dir, "--literal-pathspecs", "-c", "core.hooksPath=/dev/null"}
+	cmd := exec.CommandContext(ctx, "git", append(common, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0") // a prompt would hang behind the UI
+	cmd.Stdout = stdout
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
