@@ -128,7 +128,16 @@ func ready(r prlist.Readiness) string {
 	if r.OK {
 		style = style.Bold(true)
 	}
-	return style.Render(clean(r.Text))
+	// Failed checks are red, whatever else the PR still needs.
+	parts := strings.Split(clean(r.Text), " · ")
+	for i, p := range parts {
+		if strings.HasSuffix(p, "checks failing") {
+			parts[i] = red.Bold(true).Render("✗ " + p)
+		} else {
+			parts[i] = style.Render(p)
+		}
+	}
+	return strings.Join(parts, style.Render(" · "))
 }
 
 func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
@@ -252,7 +261,7 @@ func (m *model) minePRLines(pr prlist.MineItem) []string {
 	case "PENDING", "EXPECTED":
 		check(false, "checks are running")
 	case "FAILURE", "ERROR":
-		check(false, "checks are failing: f has "+m.Agent+" look into it")
+		add(red.Bold(true).Render("✗ checks are failing") + red.Render(": f has "+m.Agent+" look into it"))
 	}
 	switch pr.MergeState {
 	case "DIRTY":

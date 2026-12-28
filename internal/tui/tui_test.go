@@ -393,6 +393,21 @@ func TestMergeQueue(t *testing.T) {
 	}
 }
 
+// Failed checks are red also when the rest of the line isn't.
+func TestFailedChecksAreRed(t *testing.T) {
+	want := red.Bold(true).Render("✗ checks failing")
+	for _, state := range []string{"BEHIND", "BLOCKED", "DIRTY", "UNKNOWN"} {
+		pr := github.MyPR{MergeState: state, Checks: "FAILURE", ReviewDecision: "REVIEW_REQUIRED"}
+		if got := ready(prlist.Ready(pr, nil)); !strings.Contains(got, want) {
+			t.Errorf("%s: %q", state, got)
+		}
+	}
+	draft := github.MyPR{PR: github.PR{IsDraft: true}, Checks: "FAILURE"}
+	if got := ready(prlist.Ready(draft, nil)); !strings.Contains(got, want) {
+		t.Errorf("draft: %q", got)
+	}
+}
+
 func TestThreadsFix(t *testing.T) {
 	m, calls := newTestModel(t)
 	press(m, "2", "j", "enter", "a")

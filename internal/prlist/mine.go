@@ -200,11 +200,15 @@ func readiness(pr github.MyPR, m *github.MergeStatus) Readiness {
 		return strings.Join(slices.DeleteFunc(parts, func(s string) bool { return s == "" }), " · ")
 	}
 
+	failing := ""
+	if checks == "checks failing" {
+		failing = checks
+	}
 	switch {
 	case pr.IsDraft:
-		return Readiness{Text: join("draft", needs)}
+		return Readiness{Text: join("draft", needs, failing)}
 	case pr.MergeState == "DIRTY":
-		return Readiness{Text: join("merge conflicts", needs), Kind: "blocking"}
+		return Readiness{Text: join("merge conflicts", needs, failing), Kind: "blocking"}
 	case pr.MergeState == "BEHIND":
 		return Readiness{Text: join("behind its base branch, update it", needs, checks), Kind: "warn"}
 	case pr.MergeState == "CLEAN", pr.MergeState == "HAS_HOOKS", pr.MergeState == "UNSTABLE":
