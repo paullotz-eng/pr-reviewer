@@ -26,9 +26,16 @@ var shortcuts = []struct {
 		{"q, ctrl+c", "quit"},
 	}},
 	{"Lists", []shortcut{
-		{"tab, 1 / 2 / 3 / 4", "switch between Tasks, To review, To test and My PRs"},
+		{"tab, 1 to 5", "switch between Queue, Tasks, To review, To test and My PRs"},
 		{"enter, l, →", "open the PR or issue"},
 		{"r", "refresh from GitHub (also happens every minute)"},
+		{"T", "add the PR or issue to your tasks, also when it is open"},
+	}},
+	{"Queue", []shortcut{
+		{"enter, l, →", "open it where you can act on it"},
+		{"z", "hide it until tomorrow, or until there is another reason"},
+		{"Z", "show what you hid"},
+		{"space", "start or finish the selected task"},
 	}},
 	{"Tasks", []shortcut{
 		{"n", "add a task"},
@@ -37,7 +44,7 @@ var shortcuts = []struct {
 		{"H / L", "move the task a column left / right"},
 		{"J / K", "move the task down / up in its column"},
 		{"enter, e", "edit its title, due date and notes in your $EDITOR"},
-		{"o", "open the first link in the task"},
+		{"o", "open its PR or issue, or the first link in it"},
 		{"d", "delete the task (asks first)"},
 		{"D", "delete all finished tasks (asks first)"},
 		{"+ / -", "raise / lower the limit of tasks in Doing"},

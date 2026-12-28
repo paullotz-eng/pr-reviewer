@@ -18,6 +18,7 @@ import (
 	"pr-reviewer/internal/agent"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
+	"pr-reviewer/internal/queue"
 	"pr-reviewer/internal/review"
 	"pr-reviewer/internal/tasks"
 	"pr-reviewer/internal/totest"
@@ -31,6 +32,7 @@ import (
 // App is what the terminal UI works on.
 type App struct {
 	Tasks    *tasks.Store // your own tasks
+	Hidden   *queue.Hidden
 	PRs      *prlist.List // to review
 	Mine     *prlist.Mine // your own
 	ToTest   *totest.List
@@ -51,6 +53,7 @@ type screen int
 
 const (
 	listScreen   screen = iota
+	nextScreen          // what needs you next
 	tasksScreen         // your tasks
 	mineScreen          // your PRs
 	minePRScreen        // one of them: what it needs to merge, and its open threads
@@ -67,9 +70,10 @@ type model struct {
 	ctx           context.Context // the app's lifetime: reviews run on it
 	width, height int
 	screen        screen
-	home          screen // the list you came from: listScreen or mineScreen
+	home          screen // where you opened the review
 	before        screen // what the help covers
 	helpTop       int
+	queue         nextModel
 	tasks         tasksModel
 	list          listModel
 	mine          mineModel
@@ -96,7 +100,8 @@ func newModel(ctx context.Context, a App) *model {
 	in.Prompt = "/ "
 	in.Placeholder = "filter, Enter searches GitHub"
 	m := &model{
-		App: a, ctx: ctx, width: 80, height: 24, screen: tasksScreen,
+		App: a, ctx: ctx, width: 80, height: 24, screen: nextScreen,
+		queue:  nextModel{dropped: map[string]bool{}},
 		tasks:  newTasksModel(),
 		list:   listModel{input: in, loading: true, filter: prlist.Filter{Sort: "updated"}},
 		mine:   mineModel{loading: true},
@@ -155,7 +160,7 @@ type (
 )
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.loadList(false), m.loadMine(false), m.loadBoard(false), m.spinTick(), refreshTick())
+	return tea.Batch(m.loadList(false), m.loadMine(false), m.loadBoard(false), m.checkLinks(), m.spinTick(), refreshTick())
 }
 
 // spinTick redraws: fast while a spinner shows, else just for the "5m ago"s.
@@ -183,7 +188,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.watchTest(), m.spinTick())
 	case refreshMsg:
 		m.loadTasks()
-		return m, tea.Batch(m.loadList(true), m.loadMine(true), m.loadBoard(true), refreshTick())
+		return m, tea.Batch(m.loadList(true), m.loadMine(true), m.loadBoard(true), m.checkLinks(), refreshTick())
 	case listMsg:
 		m.gotList(msg)
 	case reviewMsg:
@@ -191,6 +196,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.loadList(false), m.loadMine(false)) // for the status in the lists
 	case mineMsg:
 		m.gotMine(msg)
+	case closedMsg:
+		m.finish(msg.refs...)
 	case boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg:
 		return m, m.testUpdate(msg)
 	case fixedMsg:
@@ -261,7 +268,11 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		m.before, m.screen, m.helpTop = m.screen, helpScreen, 0
 		return nil
 	}
-	views := []screen{tasksScreen, listScreen, testScreen, mineScreen}
+	if k.String() == "T" && !typing && !m.prompting() {
+		m.addTask()
+		return nil
+	}
+	views := []screen{nextScreen, tasksScreen, listScreen, testScreen, mineScreen}
 	if at := slices.Index(views, m.screen); at >= 0 && !typing {
 		m.loadTasks() // another open app may have changed them
 		switch k.String() {
@@ -271,12 +282,14 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		case "shift+tab":
 			m.screen = views[(at+len(views)-1)%len(views)]
 			return nil
-		case "1", "2", "3", "4":
+		case "1", "2", "3", "4", "5":
 			m.screen = views[k.String()[0]-'1']
 			return nil
 		}
 	}
 	switch m.screen {
+	case nextScreen:
+		return m.nextKey(k)
 	case tasksScreen:
 		return m.tasksKey(k)
 	case mineScreen:
@@ -352,6 +365,8 @@ func (m *model) bodyHeight() int { return m.height - 3 }
 func (m *model) View() tea.View {
 	var head, body, keys string
 	switch m.screen {
+	case nextScreen:
+		head, body, keys = m.nextView()
 	case tasksScreen:
 		head, body, keys = m.tasksView()
 	case mineScreen:
@@ -428,7 +443,7 @@ func (m *model) menu() string {
 		}
 		return faint.Render(" " + text + " ")
 	}
-	menu := tab(tasksScreen, "1 Tasks") + " " + tab(listScreen, "2 To review") + " " + tab(testScreen, "3 To test") + " " + tab(mineScreen, "4 My PRs")
+	menu := tab(nextScreen, "1 Queue") + " " + tab(tasksScreen, "2 Tasks") + " " + tab(listScreen, "3 To review") + " " + tab(testScreen, "4 To test") + " " + tab(mineScreen, "5 My PRs")
 	if ready > 0 {
 		menu += green.Render(fmt.Sprintf(" ✓ %d ready to merge", ready))
 	}
@@ -463,11 +478,17 @@ func (m *model) usage() string {
 }
 
 func (m *model) loadList(refresh bool) tea.Cmd {
-	f := m.list.filter
-	return func() tea.Msg {
-		items, err := m.PRs.Load(m.ctx, f, refresh)
-		return listMsg{f, items, err}
+	load := func(f prlist.Filter) tea.Cmd {
+		return func() tea.Msg {
+			items, err := m.PRs.Load(m.ctx, f, refresh)
+			return listMsg{f, items, err}
+		}
 	}
+	f := m.list.filter
+	if f.Searched != "" || f.Show != "" {
+		return tea.Batch(load(f), load(prlist.Filter{Sort: f.Sort})) // the second is for the queue
+	}
+	return load(f)
 }
 
 func (m *model) loadMine(refresh bool) tea.Cmd {

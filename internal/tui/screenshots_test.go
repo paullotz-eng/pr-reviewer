@@ -20,6 +20,7 @@ import (
 	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
+	"pr-reviewer/internal/queue"
 	"pr-reviewer/internal/review"
 	"pr-reviewer/internal/tasks"
 	"pr-reviewer/internal/totest"
@@ -60,14 +61,16 @@ func TestScreenshots(t *testing.T) {
 		}
 	}
 
-	shot("tasks", 20)
+	shot("queue", 24)
 	keys("2")
+	shot("tasks", 20)
+	keys("3")
 	shot("to-review", 13)
 	keys("enter")
 	m.Update(reviewMsg{key: "acme/shop#412", rev: m.Reviewer.Stored("acme/shop#412")})
 	keys("S", "x")
 	shot("review", 31)
-	keys("esc", "esc", "4")
+	keys("esc", "esc", "5")
 	shot("my-prs", 14)
 
 	keys("j", "enter")
@@ -83,7 +86,7 @@ func TestScreenshots(t *testing.T) {
 	m.status = ""
 	shot("conflicts", 25)
 
-	keys("esc", "3", "enter")
+	keys("esc", "4", "enter")
 	m.job.planLoading = false
 	m.job.plan = &uitest.IssuePlan{Change: "gift-wrapping", PRs: []uitest.PlanPR{
 		{IssuePR: github.IssuePR{Number: 405, Title: "feat: offer gift wrapping in the cart"}, Status: "merged, in the checkout", Has: true},
@@ -178,7 +181,7 @@ func demoModel(t *testing.T) *model {
 	card("Pick a delivery slot, #398\n\nhttps://github.com/acme/shop/pull/398", "doing")
 	card("Book the train to the offsite", "done")
 
-	m := newModel(t.Context(), App{Agent: "Claude", Tasks: board, PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: agent.LoadUsage(d)})
+	m := newModel(t.Context(), App{Agent: "Claude", Tasks: board, Hidden: queue.NewHidden(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: agent.LoadUsage(d)})
 	run(m, m.loadList(false))
 	run(m, m.loadMine(false))
 	run(m, m.loadBoard(false))

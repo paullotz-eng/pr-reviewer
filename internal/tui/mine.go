@@ -26,6 +26,7 @@ type mineModel struct {
 	threadsLoading bool
 	threadsErr     error
 	scroll         int
+	from           screen // where you opened it
 	queueing       string // key of the PR to confirm m for
 }
 
@@ -68,12 +69,18 @@ func (m *model) mineKey(k tea.KeyPressMsg) tea.Cmd {
 	case "o":
 		return openBrowser(pr.URL)
 	case "enter", "l", "right":
-		m.screen = minePRScreen
-		l.scroll, l.threads, l.threadsErr, l.threadsLoading = 0, nil, nil, true
-		return m.loadThreads(pr.PR)
+		return m.openMine(pr)
 	}
 	l.cursor = l.items[move(k.String(), l.index(), len(l.items), m.mineRows()/2)].Key()
 	return nil
+}
+
+// openMine shows what one of your PRs needs.
+func (m *model) openMine(pr prlist.MineItem) tea.Cmd {
+	l := &m.mine
+	l.from, m.screen = m.screen, minePRScreen
+	l.cursor, l.scroll, l.threads, l.threadsErr, l.threadsLoading = pr.Key(), 0, nil, nil, true
+	return m.loadThreads(pr.PR)
 }
 
 // mineRows is how many PRs fit, at three lines each, below the count.
@@ -143,7 +150,7 @@ func ready(r prlist.Readiness) string {
 func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
 	l := &m.mine
 	if len(l.items) == 0 || l.items[l.index()].Key() != l.cursor { // merged meanwhile
-		m.screen = mineScreen
+		m.screen = l.from
 		return nil
 	}
 	pr := l.items[l.index()]
@@ -156,7 +163,7 @@ func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
 	half := max(1, m.bodyHeight()/2)
 	switch k.String() {
 	case "esc", "h", "left":
-		m.screen = mineScreen
+		m.screen = l.from
 	case "j", "down":
 		l.scroll++
 	case "k", "up":

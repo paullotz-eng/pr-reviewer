@@ -117,7 +117,7 @@ func (m *model) testListKey(k tea.KeyPressMsg) tea.Cmd {
 	case "o":
 		return openBrowser(is.URL)
 	case "enter", "l", "right":
-		return m.openJob(jobModel{repo: is.Repo, n: is.Number, issue: true, title: is.Title, url: is.URL})
+		return m.openIssue(is.Issue)
 	}
 	l.cursor = l.items[move(k.String(), l.index(), len(l.items), m.listRows()/2)].Key()
 	return nil
@@ -166,6 +166,10 @@ func (m *model) testItem(is totest.Item, selected bool) string {
 		meta = append(meta, statusStyle(kind).Render(text))
 	}
 	return bar + title + "\n" + bar + strings.Join(meta, faint.Render(" · "))
+}
+
+func (m *model) openIssue(is github.Issue) tea.Cmd {
+	return m.openJob(jobModel{repo: is.Repo, n: is.Number, issue: true, title: is.Title, url: is.URL})
 }
 
 // openPRTest shows the UI test of a PR, if the local stack runs its repo.
@@ -249,6 +253,7 @@ func (m *model) testUpdate(msg tea.Msg) tea.Cmd {
 		m.test.loading, m.test.err = false, msg.err
 		if msg.err == nil {
 			m.test.items = msg.items
+			m.issuesLeft()
 		}
 	case planMsg:
 		if j := m.jobs[msg.key]; j != nil {

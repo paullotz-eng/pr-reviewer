@@ -43,6 +43,7 @@ func (m *model) loadTasks() {
 		t.columns[i] = m.Tasks.Column(s)
 	}
 	t.limit = m.Tasks.Limit()
+	m.queue.hidden = m.Hidden.Today(time.Now())
 }
 
 // index is the selected card's position in its column; the first if it's gone.
@@ -125,7 +126,7 @@ func (m *model) tasksKey(k tea.KeyPressMsg) tea.Cmd {
 	case "d":
 		return m.ask(fmt.Sprintf("Delete %q for good?", oneLine(c.Title)), func() { m.Tasks.Delete(c.ID) })
 	case "o":
-		if url := linkRE.FindString(c.Title + "\n" + c.Notes); url != "" {
+		if url := taskURL(c); url != "" {
 			return openBrowser(url)
 		}
 		m.status = "this task has no link"
@@ -133,6 +134,14 @@ func (m *model) tasksKey(k tea.KeyPressMsg) tea.Cmd {
 	}
 	t.cursor = cards[move(k.String(), i, len(cards), 5)].ID
 	return nil
+}
+
+// taskURL is the page of the task's PR or issue, or the first link in it.
+func taskURL(c tasks.Card) string {
+	if c.URL != "" {
+		return c.URL
+	}
+	return linkRE.FindString(c.Title + "\n" + c.Notes)
 }
 
 var linkRE = regexp.MustCompile(`https?://[^\s<>()"']+`)
@@ -269,6 +278,9 @@ func taskCard(c tasks.Card, width int, selected bool) []string {
 			short = []string{short[0], ansi.Truncate(short[1], max(0, width-4), "") + "…"}
 		}
 		add(strings.Join(short, "\n"), faint.Render)
+	}
+	if c.Ref != "" {
+		add(shortRef(c.Ref), cyan.Render)
 	}
 	today := tasks.Day(time.Now())
 	switch {

@@ -31,6 +31,14 @@ type Card struct {
 	Position int       `json:"position"` // in its column, lowest on top
 	Created  time.Time `json:"created"`
 	Done     time.Time `json:"done,omitzero"` // when it was finished
+	Link
+}
+
+// Link is the PR or issue a task is about, if any.
+type Link struct {
+	Ref   string `json:"ref,omitempty"` // like acme/shop#8
+	URL   string `json:"url,omitempty"`
+	Issue bool   `json:"issue,omitempty"`
 }
 
 type settings struct {
@@ -82,8 +90,22 @@ func (s *Store) Limit() int {
 func (s *Store) SetLimit(n int) { s.settings.Put("tasks", &settings{max(1, min(n, maxLimit))}) }
 
 // Add puts a new card on top of the first column and returns its ID.
-func (s *Store) Add(title string) string {
-	c := Card{ID: rand.Text(), Title: title, Status: Statuses[0], Created: time.Now()}
+func (s *Store) Add(title string) string { return s.add(title, Link{}) }
+
+// AddLinked adds a card about a PR or issue, unless one is open already. It
+// returns the column the card is in.
+func (s *Store) AddLinked(title string, l Link) (in Status, added bool) {
+	for _, c := range s.cards.All() {
+		if c.Ref == l.Ref && c.Status != "done" {
+			return c.Status, false
+		}
+	}
+	s.add(title, l)
+	return Statuses[0], true
+}
+
+func (s *Store) add(title string, l Link) string {
+	c := Card{ID: rand.Text(), Link: l, Title: title, Status: Statuses[0], Created: time.Now()}
 	if col := s.Column(c.Status); len(col) > 0 {
 		c.Position = col[0].Position - 1
 	}

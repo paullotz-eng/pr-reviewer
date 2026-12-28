@@ -173,6 +173,7 @@ func (m *model) gotPosted(msg postedMsg) tea.Cmd {
 	m.status = "✓ posted: " + msg.url
 	if msg.review { // the summary went out with it
 		r.summary = ""
+		m.finish(msg.key)
 	}
 	if rev := m.Reviewer.Stored(msg.key); rev != nil {
 		r.set(rev)

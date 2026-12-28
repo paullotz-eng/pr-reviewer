@@ -2,8 +2,9 @@
 
 # pr-reviewer
 
-Terminal app with four views:
+Terminal app with five views:
 
+- **Queue:** what needs you next, from all the other views in one list.
 - **Tasks:** your own to-dos on a kanban board.
 - **To review:** list open PRs, open one, Claude reviews it, edit the suggested
   [Conventional Comments](https://conventionalcomments.org), then post them one by
@@ -27,7 +28,7 @@ pr-reviewer -model opus -limit 50
 pr-reviewer -h                                  # all flags
 ```
 
-![The list of pull requests to review](docs/to-review.svg)
+![The queue: what needs you next](docs/queue.svg)
 
 ## Keyboard shortcuts
 
@@ -49,9 +50,19 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 
 | Key | What it does |
 |---|---|
-| `tab, 1 / 2 / 3 / 4` | switch between Tasks, To review, To test and My PRs |
+| `tab, 1 to 5` | switch between Queue, Tasks, To review, To test and My PRs |
 | `enter, l, →` | open the PR or issue |
 | `r` | refresh from GitHub (also happens every minute) |
+| `T` | add the PR or issue to your tasks, also when it is open |
+
+**Queue**
+
+| Key | What it does |
+|---|---|
+| `enter, l, →` | open it where you can act on it |
+| `z` | hide it until tomorrow, or until there is another reason |
+| `Z` | show what you hid |
+| `space` | start or finish the selected task |
 
 **Tasks**
 
@@ -63,7 +74,7 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 | `H / L` | move the task a column left / right |
 | `J / K` | move the task down / up in its column |
 | `enter, e` | edit its title, due date and notes in your $EDITOR |
-| `o` | open the first link in the task |
+| `o` | open its PR or issue, or the first link in it |
 | `d` | delete the task (asks first) |
 | `D` | delete all finished tasks (asks first) |
 | `+ / -` | raise / lower the limit of tasks in Doing |
@@ -179,6 +190,25 @@ JSON get the schema in the prompt, and a second try if the answer doesn't match.
 The instructions were written for Claude; other models may review differently.
 The plan usage in the header is only known for Claude.
 
+## Queue
+
+The first view ranks what you can do something about, and says why it is there:
+
+1. PRs of yours that one key moves on: ready to merge, dropped out of the merge
+   queue, or only behind their base branch
+2. PRs of yours with failed checks or merge conflicts
+3. People waiting for you: unresolved threads and requested changes on your PRs,
+   then PRs to review, your team's first, then the oldest
+4. Tasks that are overdue or due today
+5. Tasks in Doing
+6. Issues to test
+7. The top of To do, while Doing has room
+
+What waits for someone else isn't there: your PRs that only miss an approval,
+drafts, and PRs you posted a review on or approved. PRs to review without any
+update for two weeks are only counted. A line disappears when it is dealt with;
+`z` hides it until tomorrow, or until there is another reason for it.
+
 ## Tasks
 
 ![The task board](docs/tasks.svg)
@@ -187,10 +217,15 @@ The plan usage in the header is only known for Claude.
   that): when it is full, finish something before you start the next one.
 - **Editing:** a task opens in your editor. The first line is the title, `due:` takes
   a date like `2026-12-31`, `today` or `tomorrow`, and the rest are notes.
+- **PRs and issues:** `T` on one, in any view, adds it as a task. The task moves to Done
+  by itself when the PR is merged or closed, when you submit your review of it
+  here, or when the issue leaves the testing columns.
 - Tasks are only in the app's database on this machine: no account, and nothing is
   sent anywhere.
 
 ## To review
+
+![The list of pull requests to review](docs/to-review.svg)
 
 ![A review with its comments, about to be submitted](docs/review.svg)
 
@@ -397,6 +432,7 @@ internal/uitest/       testing a PR, or an issue with its PRs, in a browser on
 internal/prlist/       the PRs to review and your own, their filters, and whether
                        yours can merge
 internal/tasks/        your own tasks
+internal/queue/        ranking what needs you next, from all of these
 internal/totest/       the issues to test on the board, and posting a test's
                        comment (ticking ACs, moving the issue)
 internal/tui/          the terminal UI
@@ -404,4 +440,4 @@ internal/tui/          the terminal UI
 
 `github`, `circleci`, `db`, and `agent` and `tasks` (which use `db`) don't depend on the rest; `review`
 and `uitest` build on them, `watch` and `prlist` on `review`, `totest` on
-`uitest`, and `tui` on all of these except `watch`.
+`uitest`, `queue` on `prlist`, `tasks` and `totest`, and `tui` on all of these except `watch`.

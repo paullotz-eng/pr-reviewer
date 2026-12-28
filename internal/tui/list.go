@@ -17,6 +17,7 @@ type listModel struct {
 	filter  prlist.Filter
 	input   textinput.Model // the text filter
 	items   []prlist.Item   // as loaded
+	waiting []prlist.Item   // without a filter, for the queue
 	loading bool
 	err     error
 	cursor  string // key of the selected PR, so a refresh keeps it
@@ -33,6 +34,9 @@ func (l *listModel) index(prs []prlist.Item) int {
 
 func (m *model) gotList(msg listMsg) {
 	l := &m.list
+	if msg.err == nil && msg.filter.Searched == "" && msg.filter.Show == "" {
+		l.waiting = msg.items
+	}
 	if msg.filter.Searched != l.filter.Searched || msg.filter.Show != l.filter.Show {
 		return // you asked for another list meanwhile
 	}

@@ -73,6 +73,10 @@ func (m *model) gotQueued(msg queuedMsg) tea.Cmd {
 	case msg.join:
 		m.status = "✓ " + msg.key + " is in the merge queue, or joins it when it can."
 	default:
+		if pr, ok := m.known[msg.key]; ok { // you took it out: that's no news
+			pr.InQueue = false
+			m.known[msg.key] = pr
+		}
 		m.status = "✓ " + msg.key + " stays out of the merge queue."
 	}
 	return m.loadMine(true)
@@ -90,10 +94,16 @@ func (m *model) news(items []prlist.MineItem) {
 	open := map[string]bool{}
 	for _, pr := range items {
 		open[pr.Key()] = true
+		if pr.InQueue || pr.AutoJoin {
+			delete(m.queue.dropped, pr.Key())
+		}
 		if pr.MergeState == "UNKNOWN" { // GitHub is still working it out
 			continue
 		}
 		if old, ok := m.known[pr.Key()]; ok {
+			if old.InQueue && !pr.InQueue {
+				m.queue.dropped[pr.Key()] = true
+			}
 			for _, text := range prlist.News(old, pr) {
 				m.notify(pr.Key()+": "+text, pr.Title)
 			}

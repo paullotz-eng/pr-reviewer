@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
+	"pr-reviewer/internal/queue"
 	"pr-reviewer/internal/review"
 	"pr-reviewer/internal/tasks"
 	"pr-reviewer/internal/totest"
@@ -39,6 +41,7 @@ case "$*" in
   *--input*) cat >> '` + log + `'; echo '{"html_url": "https://github.com/x"}';;
   "issue view"*) echo '{"title": "Notice", "state": "OPEN", "body": "- [ ] **AC-1** a / - [ ] **AC-2** b"}';;
   "run rerun"*|"pr checkout"*) ;;
+  "pr view"*) echo "{\"state\": \"${PR_STATE:-OPEN}\"}";;
   "issue comment"*) cat >> '` + log + `'; echo https://github.com/c;;
   "issue edit"*) cat >> '` + log + `';;
   "project item-edit"*) [ -z "$NO_SCOPE" ] || { echo 'missing required scopes [project]' >&2; exit 1; };;
@@ -64,7 +67,7 @@ esac
 	reviewer := review.NewReviewer(review.Options{}, d)
 	now := time.Now()
 	pr := func(n int, title, author string) github.PR {
-		return github.PR{Repo: "acme/shop", Number: n, Title: title, Author: author, UpdatedAt: now.Add(-time.Duration(n) * time.Hour)}
+		return github.PR{Repo: "acme/shop", Number: n, Title: title, Author: author, CreatedAt: now.Add(-time.Duration(n) * time.Hour), UpdatedAt: now.Add(-time.Duration(n) * time.Hour)}
 	}
 	prs := &prlist.List{Me: "me", Reviewer: reviewer}
 	prs.Seed(map[string][]github.PR{"": {pr(1, "Fix cart", "ann"), pr(2, "Add \x1b]52;c;aGk=\x07search", "bob")}}, []github.Approval{})
@@ -96,7 +99,7 @@ esac
 	}
 	toTest := &totest.List{Me: "me", Tester: tester, Board: &totest.Board{Owner: "acme", Number: 12, Status: "Ready", Tested: "Deploy"}}
 	toTest.Seed([]github.Issue{{Repo: "acme/shop", Number: 9, Title: "Notice", Column: "Ready"}})
-	m = newModel(t.Context(), App{Agent: "Claude", Tasks: tasks.New(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer})
+	m = newModel(t.Context(), App{Agent: "Claude", Tasks: tasks.New(d), Hidden: queue.NewHidden(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer})
 	m.screen = listScreen // most tests start there
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	run(m, m.loadList(false))
@@ -118,7 +121,7 @@ func run(m *model, cmd tea.Cmd) {
 			run(m, c)
 		}
 	case listMsg, mineMsg, threadsMsg, reviewMsg, postedMsg, diffMsg, editedMsg,
-		boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg, mergedMsg, pushedMsg, fixedMsg, sentMsg, queuedMsg, checkedOutMsg:
+		boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg, mergedMsg, pushedMsg, fixedMsg, sentMsg, queuedMsg, checkedOutMsg, closedMsg:
 		_, next := m.Update(msg)
 		run(m, next)
 	}
@@ -157,7 +160,7 @@ func shows(t *testing.T, m *model, wants ...string) string {
 
 func TestList(t *testing.T) {
 	m, _ := newTestModel(t)
-	raw := shows(t, m, "1 Tasks", "2 To review", "4 My PRs", "✓ 1 ready to merge", "2 pull requests", "Fix cart", "Claude: 1 blocking", "Add search")
+	raw := shows(t, m, "1 Queue", "2 Tasks", "3 To review", "5 My PRs", "✓ 1 ready to merge", "2 pull requests", "Fix cart", "Claude: 1 blocking", "Add search")
 	if strings.Contains(raw, "\x1b]52") {
 		t.Error("a PR title's escape sequence reached the terminal")
 	}
@@ -180,7 +183,7 @@ func TestMine(t *testing.T) {
 	}
 	press(m, "j", "enter")
 	shows(t, m, "○ checks are running", "○ 0 of 1 approvals", "acme/shop#7")
-	press(m, "esc", "2")
+	press(m, "esc", "3")
 	shows(t, m, "Fix cart")
 }
 
@@ -270,16 +273,18 @@ func TestSmallScreen(t *testing.T) {
 		shows(t, m)
 		press(m, "esc", "d")
 		shows(t, m)
-		press(m, "esc", "esc", "4", "enter")
+		press(m, "esc", "esc", "5", "enter")
 		shows(t, m)
-		press(m, "esc", "3", "enter", "p")
+		press(m, "esc", "4", "enter", "p")
 		shows(t, m)
 		press(m, "esc")
 		press(m, "?", "G")
 		shows(t, m)
-		press(m, "esc", "esc", "1", "n", "a", "b", "enter", "space")
+		press(m, "esc", "esc", "1", "j", "enter", "esc", "z")
 		shows(t, m)
-		press(m, "2")
+		press(m, "Z", "2", "n", "a", "b", "enter", "space")
+		shows(t, m)
+		press(m, "3")
 	}
 }
 
@@ -287,8 +292,8 @@ func TestSmallScreen(t *testing.T) {
 // version of it says passed, and moves the issue only if you want that.
 func TestIssueTest(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "3")
-	shows(t, m, "3 To test", "1 issue to test", "Notice", "all passed")
+	press(m, "4")
+	shows(t, m, "4 To test", "1 issue to test", "Notice", "all passed")
 	press(m, "enter")
 	shows(t, m, "What the test covers", "All good.", "✓ AC-1 Saved", "Comment for the issue", "| AC-1 a | ✅")
 	press(m, "p")
@@ -314,7 +319,7 @@ func TestIssueTest(t *testing.T) {
 // the comment is out.
 func TestIssueMoves(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "3", "enter", "p", "y")
+	press(m, "4", "enter", "p", "y")
 	want := "project item-edit 12 --owner acme --url https://github.com/acme/shop/issues/9 --field Status --value Deploy"
 	if got := calls(); !strings.Contains(got, want) || !strings.Contains(got, "issue edit 9") {
 		t.Errorf("gh calls:\n%s", got)
@@ -324,18 +329,18 @@ func TestIssueMoves(t *testing.T) {
 
 	m, _ = newTestModel(t)
 	t.Setenv("NO_SCOPE", "1")
-	press(m, "3", "enter", "p", "y")
+	press(m, "4", "enter", "p", "y")
 	shows(t, m, "✓ posted", "the comment is posted, but the issue couldn't be moved", "gh auth refresh")
 }
 
 // Nothing starts before you confirm; what keeps a test from starting shows.
 func TestStartTest(t *testing.T) {
 	m, _ := newTestModel(t)
-	press(m, "3", "enter", "t")
+	press(m, "4", "enter", "t")
 	shows(t, m, "Have Claude test acme/shop#9", "https://local.test")
 	press(m, "y")
 	shows(t, m, "the local stack doesn't answer")
-	press(m, "esc", "2", "enter", "u")
+	press(m, "esc", "3", "enter", "u")
 	shows(t, m, "Not tested yet", "acme/shop#1")
 	press(m, "esc")
 	shows(t, m, "First finding")
@@ -344,7 +349,7 @@ func TestStartTest(t *testing.T) {
 // Resolved conflicts wait for you: y pushes them, n drops them.
 func TestConflicts(t *testing.T) {
 	m, _ := newTestModel(t)
-	press(m, "4", "j", "enter")
+	press(m, "5", "j", "enter")
 	m.mine.items[1].MergeState = "DIRTY"
 	press(m, "c") // there is no clone here
 	shows(t, m, "c resolve conflicts", "c tries again")
@@ -374,7 +379,7 @@ func TestConflicts(t *testing.T) {
 // m asks first, never merges directly, and joins later if the PR can't merge.
 func TestMergeQueue(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "4", "enter", "m")
+	press(m, "5", "enter", "m")
 	shows(t, m, "no merge queue")
 	pr := &m.mine.items[0]
 	pr.HasQueue, pr.ID, pr.HeadSHA = true, "PR8", "abc"
@@ -389,7 +394,7 @@ func TestMergeQueue(t *testing.T) {
 		t.Errorf("gh calls:\n%s", got)
 	}
 	m, calls = newTestModel(t)
-	press(m, "4", "j", "enter")
+	press(m, "5", "j", "enter")
 	pr = &m.mine.items[1] // blocked
 	pr.HasQueue = true
 	press(m, "m")
@@ -417,7 +422,7 @@ func TestFailedChecksAreRed(t *testing.T) {
 
 func TestThreadsFix(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "4", "j", "enter", "a")
+	press(m, "5", "j", "enter", "a")
 	shows(t, m, "There are no unresolved threads.")
 	m.mine.items[1].Unresolved = 2
 	press(m, "a") // fails: there is no clone here
@@ -446,7 +451,7 @@ func TestThreadsFix(t *testing.T) {
 
 func TestChecksFix(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "4", "j", "enter", "f")
+	press(m, "5", "j", "enter", "f")
 	shows(t, m, "No check has failed.")
 	m.mine.items[1].Checks = "FAILURE"
 	press(m, "f")
@@ -494,7 +499,7 @@ func TestNewsNotifies(t *testing.T) {
 // Nothing is checked out before you confirm, nor over uncommitted work.
 func TestCheckoutAsks(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "2", "enter", "u", "b")
+	press(m, "3", "enter", "u", "b")
 	shows(t, m, "Check out the branch of acme/shop#1")
 	press(m, "n")
 	if strings.Contains(calls(), "checkout") {
@@ -521,7 +526,7 @@ func TestShortcutsInReadme(t *testing.T) {
 	}
 	m, _ := newTestModel(t)
 	press(m, "?")
-	shows(t, m, "Keyboard shortcuts", "switch between Tasks, To review, To test and My PRs")
+	shows(t, m, "Keyboard shortcuts", "switch between Queue, Tasks, To review, To test and My PRs")
 }
 
 func TestTasks(t *testing.T) {
@@ -533,7 +538,7 @@ func TestTasks(t *testing.T) {
 		}
 		press(m, "enter")
 	}
-	press(m, "1")
+	press(m, "2")
 	shows(t, m, "To do", "0 of 3", "free slot", "Nothing waiting")
 	for _, title := range []string{"four", "third", "2nd q", "first 1"} { // q, t and 1 type
 		typed(title)
@@ -565,7 +570,7 @@ func TestTasks(t *testing.T) {
 	shows(t, m, `Delete "Pay rent" for good?`)
 	press(m, "n")
 	shows(t, m, "Pay rent")
-	press(m, "d", "2") // any other key cancels, and does nothing else
+	press(m, "d", "3") // any other key cancels, and does nothing else
 	shows(t, m, "Pay rent")
 	press(m, "d", "y")
 	if s := shows(t, m); strings.Contains(s, "Pay rent") {
@@ -583,11 +588,142 @@ func TestManyTasks(t *testing.T) {
 	for i := range 30 {
 		m.Tasks.Add(fmt.Sprintf("task %02d", i))
 	}
-	press(m, "1", "G")
+	press(m, "2", "G")
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 12}) // one column at a time
 	shows(t, m, "▌ task 00", "▸ To do")
 	press(m, "k", "k")
 	shows(t, m, "▌ task 02")
 	press(m, "g")
 	shows(t, m, "▌ task 29")
+}
+
+func TestQueue(t *testing.T) {
+	m, _ := newTestModel(t)
+	m.Tasks.Add("Buy milk")
+	press(m, "1")
+	raw := ansi.Strip(shows(t, m, "5 things for you", "▌ Done", "ready to merge · your PR · shop #8", "to review · @ann", "Claude: 1 blocking", "to test", "next up · task"))
+	at := -1
+	for _, title := range []string{"Done", "Add search", "Fix cart", "Notice", "Buy milk"} { // the older PR first
+		i := strings.Index(raw, title)
+		if i < at {
+			t.Errorf("%s is too early:\n%s", title, raw)
+		}
+		at = i
+	}
+	if strings.Contains(raw, "Waiting") {
+		t.Error("a PR that waits for someone else is listed")
+	}
+
+	// Each opens where you can act on it, and esc comes back.
+	press(m, "enter")
+	shows(t, m, "acme/shop#8", "ready to merge")
+	press(m, "esc", "j", "j", "enter")
+	shows(t, m, "First finding")
+	press(m, "esc", "j", "enter")
+	shows(t, m, "What the test covers")
+	press(m, "esc", "j")
+	shows(t, m, "▌ Buy milk", "space start")
+	press(m, "space")
+	shows(t, m, "you are on it", "space finish")
+	press(m, "enter")
+	shows(t, m, "▸ Doing", "▌ Buy milk")
+	press(m, "1", "space")
+
+	press(m, "g", "z")
+	shows(t, m, "3 things for you", "1 hidden until tomorrow", "▌ Add search") // the next one took its place
+	press(m, "Z")
+	shows(t, m, "4 things for you", "ready to merge")
+
+	// A filter in To review doesn't change the queue.
+	press(m, "3", "t", "1")
+	shows(t, m, "Add search")
+}
+
+// Thrown out of the merge queue is news; taking it out yourself isn't.
+func TestDropped(t *testing.T) {
+	m, _ := newTestModel(t)
+	see := func(queued bool) {
+		pr := m.mine.items[0]
+		pr.InQueue = queued
+		pr.Ready = prlist.Ready(pr.MyPR, pr.Merge)
+		m.Update(mineMsg{items: []prlist.MineItem{pr}})
+	}
+	press(m, "1")
+	see(true)
+	see(false)
+	shows(t, m, "dropped out of the merge queue")
+	see(true)
+	if s := ansi.Strip(shows(t, m)); strings.Contains(s, "Done") {
+		t.Errorf("a PR in the merge queue needs nothing:\n%s", s)
+	}
+	m.gotQueued(queuedMsg{key: "acme/shop#8"})
+	see(false)
+	if s := shows(t, m, "ready to merge"); strings.Contains(s, "dropped") {
+		t.Error("you took it out yourself")
+	}
+}
+
+func TestTaskOfPR(t *testing.T) {
+	m, _ := newTestModel(t)
+	press(m, "T")
+	shows(t, m, "Added to your tasks")
+	press(m, "T")
+	shows(t, m, "on your board already, in To do")
+	press(m, "enter", "T") // open, it's the same PR
+	shows(t, m, "on your board already")
+	press(m, "S", "T") // while it asks, T does nothing
+	if n := len(m.Tasks.Column("todo")); n != 1 {
+		t.Errorf("%d tasks, want 1", n)
+	}
+	press(m, "esc", "esc", "4", "T", "5", "T", "2")
+	shows(t, m, "Review: Fix cart", "shop #1", "Test: Notice", "shop #9")
+	press(m, "1", "T")
+	if raw := ansi.Strip(shows(t, m)); strings.Contains(raw, "Review: Fix cart") {
+		t.Errorf("a PR and its task are both in the queue:\n%s", raw)
+	}
+
+	todo := func() (out string) {
+		for _, c := range m.Tasks.Column("todo") {
+			out += c.Ref + " "
+		}
+		return out
+	}
+	run(m, m.checkLinks())
+	if got := todo(); got != "acme/shop#8 acme/shop#9 acme/shop#1 " {
+		t.Fatalf("to do: %s", got)
+	}
+	// The issue left testing, the submitted review is done, and the PR isn't open anymore.
+	m.Update(boardMsg{err: errors.New("offline")})
+	if !strings.Contains(todo(), "#9") {
+		t.Error("a failed refresh finished a task")
+	}
+	m.Update(boardMsg{})
+	if strings.Contains(todo(), "#9") {
+		t.Error("the issue's task isn't finished")
+	}
+	m.gotPosted(postedMsg{key: "acme/shop#1", review: true})
+	if strings.Contains(todo(), "#1") {
+		t.Error("the review's task isn't finished")
+	}
+	m.mine.items = nil
+	run(m, m.checkLinks()) // still open on GitHub
+	if !strings.Contains(todo(), "#8") {
+		t.Error("the task of an open PR was finished")
+	}
+	t.Setenv("PR_STATE", "MERGED")
+	run(m, m.checkLinks())
+	if got := todo(); got != "" {
+		t.Errorf("to do: %s", got)
+	}
+}
+
+func TestQueueEmpty(t *testing.T) {
+	m, _ := newTestModel(t)
+	press(m, "1")
+	m.mine.items, m.list.waiting, m.test.items = nil, nil, nil
+	shows(t, m, "Nothing needs you right now")
+	m.mine.err = errors.New("no network")
+	if s := shows(t, m, "My PRs couldn't be loaded: no network"); strings.Contains(s, "Nothing needs you") {
+		t.Error("it can't know that")
+	}
 }

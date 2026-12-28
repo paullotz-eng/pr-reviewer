@@ -92,3 +92,24 @@ func TestEdit(t *testing.T) {
 	check("Just a title\nand notes", "", "Just a title", "", "and notes")
 	check(get().Text(), "", "Just a title", "", "and notes")
 }
+
+func TestLinked(t *testing.T) {
+	s := newStore(t)
+	l := Link{Ref: "a/b#1", URL: "https://x/1"}
+	if in, added := s.AddLinked("One", l); in != "todo" || !added {
+		t.Errorf("got %s %v", in, added)
+	}
+	c := s.Column("todo")[0]
+	s.Move(c.ID, "doing", 0)
+	if in, added := s.AddLinked("One", l); in != "doing" || added {
+		t.Errorf("again: got %s %v", in, added)
+	}
+	s.Edit(c.ID, "Renamed", time.Now())
+	if c := s.Column("doing")[0]; c.Link != l || c.Title != "Renamed" {
+		t.Errorf("editing changed the link: %+v", c)
+	}
+	s.Move(c.ID, "done", 0)
+	if _, added := s.AddLinked("One", l); !added {
+		t.Error("a finished task should not keep you from adding it again")
+	}
+}
