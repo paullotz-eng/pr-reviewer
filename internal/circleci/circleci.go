@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -59,6 +60,18 @@ type Job struct {
 	Log  string // its failed tests and the output of its failed steps
 }
 
+// action is a step of a job, on one of its machines.
+type action struct {
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Failed    *bool  `json:"failed"` // null for a step that timed out
+	OutputURL string `json:"output_url"`
+}
+
+func (a action) broke() bool {
+	return a.Failed != nil && *a.Failed || slices.Contains([]string{"failed", "timedout", "infrastructure_fail"}, a.Status)
+}
+
 // maxStep caps the log of one step: the end says why it failed.
 const maxStep = 40_000
 
@@ -94,28 +107,31 @@ func (c *Client) Failed(ctx context.Context, workflow string) ([]Job, error) {
 		// Only the old API has the output of the steps.
 		var job struct {
 			Steps []struct {
-				Actions []struct {
-					Name      string `json:"name"`
-					Failed    *bool  `json:"failed"`
-					OutputURL string `json:"output_url"`
-				} `json:"actions"`
+				Actions []action `json:"actions"`
 			} `json:"steps"`
 		}
 		slug := strings.Replace(j.ProjectSlug, "gh/", "github/", 1)
 		if err := c.call(ctx, "GET", fmt.Sprintf("/api/v1.1/project/%s/%d", slug, j.Number), nil, &job); err != nil {
 			return nil, err
 		}
+		var bad, all []action
 		for _, s := range job.Steps {
 			for _, a := range s.Actions {
-				if a.Failed == nil || !*a.Failed {
-					continue
+				all = append(all, a)
+				if a.broke() {
+					bad = append(bad, a)
 				}
-				out, err := c.output(ctx, a.OutputURL)
-				if err != nil {
-					out = "(no output: " + err.Error() + ")"
-				}
-				fmt.Fprintf(&b, "Failed step: %s\n%s\n\n", a.Name, tail(out, maxStep))
 			}
+		}
+		if bad == nil && len(all) > 0 { // it ended somewhere: show where
+			bad = all[len(all)-1:]
+		}
+		for _, a := range bad {
+			out, err := c.output(ctx, a.OutputURL)
+			if err != nil {
+				out = "(no output: " + err.Error() + ")"
+			}
+			fmt.Fprintf(&b, "Step %q ended as %s:\n%s\n\n", a.Name, a.Status, tail(out, maxStep))
 		}
 		failed = append(failed, Job{j.Name, b.String()})
 	}

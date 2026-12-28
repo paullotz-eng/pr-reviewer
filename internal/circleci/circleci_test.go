@@ -27,6 +27,7 @@ func TestWorkflow(t *testing.T) {
 
 func TestFailed(t *testing.T) {
 	var rerun string
+	status, failedFlag := "failed", "true"
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if (r.Header.Get("Circle-Token") == "secret") == (r.URL.Path == "/signed") {
@@ -38,7 +39,7 @@ func TestFailed(t *testing.T) {
 		case "/api/v2/project/gh/acme/shop/2/tests":
 			fmt.Fprint(w, `{"items":[{"name":"adds","file":"a_test.ts","message":"want 2","result":"failure"},{"name":"fine","result":"success"}]}`)
 		case "/api/v1.1/project/github/acme/shop/2":
-			fmt.Fprintf(w, `{"steps":[{"actions":[{"name":"setup","failed":null}]},{"actions":[{"name":"yarn test","failed":true,"output_url":"%s/signed"}]}]}`, srv.URL)
+			fmt.Fprintf(w, `{"steps":[{"actions":[{"name":"setup","failed":null}]},{"actions":[{"name":"yarn test","status":"%s","failed":%s,"output_url":"%s/signed"}]}]}`, status, failedFlag, srv.URL)
 		case "/signed":
 			fmt.Fprint(w, `[{"message":"1 failed"}]`)
 		case "/api/v2/workflow/" + wf + "/rerun":
@@ -51,8 +52,16 @@ func TestFailed(t *testing.T) {
 	defer srv.Close()
 	c := &Client{Token: "secret", Host: srv.URL}
 	jobs, err := c.Failed(t.Context(), wf)
-	if err != nil || len(jobs) != 1 || jobs[0].Name != "unit" || !strings.Contains(jobs[0].Log, "want 2") || !strings.Contains(jobs[0].Log, "yarn test\n1 failed") {
+	if err != nil || len(jobs) != 1 || jobs[0].Name != "unit" || !strings.Contains(jobs[0].Log, "want 2") || !strings.Contains(jobs[0].Log, "\"yarn test\" ended as failed:\n1 failed") {
 		t.Errorf("got %+v, %v", jobs, err)
+	}
+	// A step that timed out isn't marked as failed. Nor may any be marked at all.
+	for _, status = range []string{"timedout", "success"} {
+		failedFlag = "null"
+		jobs, err := c.Failed(t.Context(), wf)
+		if err != nil || len(jobs) != 1 || !strings.Contains(jobs[0].Log, "ended as "+status+":\n1 failed") || strings.Contains(jobs[0].Log, "setup") {
+			t.Errorf("%s: got %+v, %v", status, jobs, err)
+		}
 	}
 	if err := c.Rerun(t.Context(), wf); err != nil || rerun != "POST" {
 		t.Errorf("rerun: %q, %v", rerun, err)
