@@ -27,43 +27,33 @@ func graphql(ctx context.Context, query string, vars map[string]any, out any) er
 	return json.Unmarshal(res.Data, out)
 }
 
-// MyPR is a PR you authored or reviewed, with what the standup and the My PRs
-// view need to know about it.
+// MyPR is one of your PRs, with what the My PRs view needs to know about it.
 type MyPR struct {
 	PR
-	State          string    // OPEN, CLOSED or MERGED
-	MergedAt       time.Time // zero unless merged
-	HeadRef        string    // branch
-	ReviewDecision string    // APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED or ""
-	ReviewRequests int       // reviewers still asked for a review
-	Threads        int       // review threads
-	Unresolved     int       // review threads not resolved yet
-	MyReview       string    // your latest review's state (APPROVED, COMMENTED, ...), "" = none
-	MyReviewAt     time.Time
+	ReviewDecision string // APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED or ""
+	Unresolved     int    // review threads not resolved yet
 	MergeState     string // GitHub's mergeStateStatus: CLEAN, BLOCKED, DIRTY, BEHIND, UNSTABLE, UNKNOWN, ...
 	Checks         string // the last commit's checks: SUCCESS, PENDING, FAILURE, ... or "" without any
 }
 
-const myPRsQuery = `query($q: String!, $me: String!, $n: Int!) {
+const myPRsQuery = `query($q: String!, $n: Int!) {
   search(query: $q, type: ISSUE, first: $n) {
     nodes { ... on PullRequest {
-      number title url isDraft state createdAt updatedAt mergedAt headRefName
+      number title url isDraft createdAt updatedAt
       repository { nameWithOwner }
       author { login }
       reviewDecision mergeStateStatus
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-      reviewRequests { totalCount }
-      reviewThreads(first: 100) { totalCount nodes { isResolved } }
-      myReviews: reviews(last: 1, author: $me) { nodes { state submittedAt } }
+      reviewThreads(first: 100) { nodes { isResolved } }
     } }
   }
 }`
 
 // searchMyPRs runs a PR search (qualifiers like author:@me work) and returns
-// up to 50 PRs. me is your login, for MyReview.
-func searchMyPRs(ctx context.Context, query, me string) ([]MyPR, error) {
+// up to 50 PRs.
+func searchMyPRs(ctx context.Context, query string) ([]MyPR, error) {
 	var data json.RawMessage
-	err := graphql(ctx, myPRsQuery, map[string]any{"q": query, "me": me, "n": 50}, &data)
+	err := graphql(ctx, myPRsQuery, map[string]any{"q": query, "n": 50}, &data)
 	if err != nil {
 		return nil, err
 	}
@@ -78,11 +68,8 @@ func parseMyPRs(data []byte) ([]MyPR, error) {
 				Title            string
 				URL              string
 				IsDraft          bool
-				State            string
 				CreatedAt        time.Time
 				UpdatedAt        time.Time
-				MergedAt         *time.Time
-				HeadRefName      string
 				Repository       struct{ NameWithOwner string }
 				Author           struct{ Login string }
 				ReviewDecision   string
@@ -92,16 +79,8 @@ func parseMyPRs(data []byte) ([]MyPR, error) {
 						Commit struct{ StatusCheckRollup *struct{ State string } }
 					}
 				}
-				ReviewRequests struct{ TotalCount int }
-				ReviewThreads  struct {
-					TotalCount int
-					Nodes      []struct{ IsResolved bool }
-				}
-				MyReviews struct {
-					Nodes []struct {
-						State       string
-						SubmittedAt time.Time
-					}
+				ReviewThreads struct {
+					Nodes []struct{ IsResolved bool }
 				}
 			}
 		}
@@ -125,26 +104,16 @@ func parseMyPRs(data []byte) ([]MyPR, error) {
 				URL:       n.URL,
 				IsDraft:   n.IsDraft,
 			},
-			State:          n.State,
-			HeadRef:        n.HeadRefName,
 			ReviewDecision: n.ReviewDecision,
-			ReviewRequests: n.ReviewRequests.TotalCount,
-			Threads:        n.ReviewThreads.TotalCount,
 			MergeState:     n.MergeStateStatus,
 		}
 		if c := n.Commits.Nodes; len(c) > 0 && c[0].Commit.StatusCheckRollup != nil {
 			pr.Checks = c[0].Commit.StatusCheckRollup.State
 		}
-		if n.MergedAt != nil {
-			pr.MergedAt = *n.MergedAt
-		}
 		for _, t := range n.ReviewThreads.Nodes {
 			if !t.IsResolved {
 				pr.Unresolved++
 			}
-		}
-		if r := n.MyReviews.Nodes; len(r) > 0 {
-			pr.MyReview, pr.MyReviewAt = r[0].State, r[0].SubmittedAt
 		}
 		prs = append(prs, pr)
 	}
@@ -163,6 +132,6 @@ func scope(repo, org string) string {
 }
 
 // MyOpenPRs returns your open PRs within repo, or else org, newest first.
-func MyOpenPRs(ctx context.Context, repo, org, me string) ([]MyPR, error) {
-	return searchMyPRs(ctx, "is:pr is:open author:@me sort:created-desc"+scope(repo, org), me)
+func MyOpenPRs(ctx context.Context, repo, org string) ([]MyPR, error) {
+	return searchMyPRs(ctx, "is:pr is:open author:@me sort:created-desc"+scope(repo, org))
 }

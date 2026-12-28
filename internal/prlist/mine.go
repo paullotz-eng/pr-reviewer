@@ -92,7 +92,7 @@ func (l *Mine) list(ctx context.Context, refresh bool) ([]github.MyPR, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	fresh, err := github.MyOpenPRs(ctx, l.Repo, l.Org, l.Me)
+	fresh, err := github.MyOpenPRs(ctx, l.Repo, l.Org)
 	switch {
 	case err != nil && !cached:
 		return nil, err
@@ -109,38 +109,11 @@ func (l *Mine) list(ctx context.Context, refresh bool) ([]github.MyPR, error) {
 	return slices.Clone(fresh), nil
 }
 
-// Find returns one of your PRs that was listed before.
-func (l *Mine) Find(key string) (github.MyPR, bool) {
-	if l == nil {
-		return github.MyPR{}, false
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, pr := range l.prs {
-		if pr.Key() == key {
-			return pr, true
-		}
-	}
-	return github.MyPR{}, false
-}
-
 func (l *Mine) loadMerge(ctx context.Context, repo string, n int) (github.MergeStatus, error) {
 	if l.LoadMerge != nil {
 		return l.LoadMerge(ctx, repo, n)
 	}
 	return github.PRMergeStatus(ctx, repo, n)
-}
-
-// MergeStatus loads what a PR needs to merge, always fresh.
-func (l *Mine) MergeStatus(ctx context.Context, repo string, n int) (github.MergeStatus, error) {
-	m, err := l.loadMerge(ctx, repo, n)
-	if err != nil {
-		return m, err
-	}
-	if pr, ok := l.Find(github.Key(repo, n)); ok {
-		l.store(pr, m)
-	}
-	return m, nil
 }
 
 // mergeStatuses returns the merge status of each PR, loading only those that

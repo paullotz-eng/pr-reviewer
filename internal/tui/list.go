@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -25,7 +24,7 @@ type listModel struct {
 }
 
 // shown are the PRs that match the filter.
-func (l *listModel) shown() []prlist.Item { return l.filter.Apply(l.items, time.Now()) }
+func (l *listModel) shown() []prlist.Item { return l.filter.Apply(l.items) }
 
 // index is the selected PR's position in prs; the first if it's gone.
 func (l *listModel) index(prs []prlist.Item) int {
@@ -192,7 +191,7 @@ func (m *model) listView() (head, body, keys string) {
 			lines = append(lines, m.listItem(prs[i], i == sel))
 		}
 	}
-	keys = "enter review · / filter · t " + strings.ToLower(show) + " · s sort · r refresh · tab my PRs · ? all keys · q quit"
+	keys = "enter review · / filter · t " + strings.ToLower(show) + " · s sort · r refresh · tab next view · ? all keys · q quit"
 	return head, strings.Join(lines, "\n"), keys
 }
 

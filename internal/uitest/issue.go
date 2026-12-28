@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -143,6 +142,7 @@ func (t *Tester) StartIssue(ctx context.Context, repo string, n int) error {
 		return fmt.Errorf("the local stack doesn't answer at %s. Start it, then try again (%v)", t.opts.URL, err)
 	}
 	return t.start(p.Issue.Key(), p.Head, func(ctx context.Context, res *Result) error {
+		res.Title = p.Issue.Title
 		notes, err := t.notes()
 		if err != nil {
 			return err
@@ -157,56 +157,15 @@ func (t *Tester) StartIssue(ctx context.Context, repo string, n int) error {
 
 // MarkCommented records the comment as posted on the issue.
 func (t *Tester) MarkCommented(key, body, url string) {
-	t.update(key, func(r *Result) { r.Posted, r.CommentURL = body, url })
-}
-
-// Judge records the developer's verdict on a screenshot of an issue's last
-// test: "approved", "rejected" (with a note saying what's wrong) or "" to undo.
-func (t *Tester) Judge(key, file, verdict, note string) error {
-	if verdict != "approved" && verdict != "rejected" && verdict != "" {
-		return fmt.Errorf("unknown verdict %q", verdict)
-	}
-	if verdict != "rejected" {
-		note = ""
-	}
-	found := false
-	t.update(key, func(r *Result) {
-		for i := range r.Checks {
-			for j := range r.Checks[i].Screenshots {
-				if sh := &r.Checks[i].Screenshots[j]; sh.File == file {
-					sh.Verdict, sh.Note, found = verdict, note, true
-				}
-			}
-		}
-	})
-	if !found {
-		return fmt.Errorf("no screenshot %s in the last test", file)
-	}
-	return nil
-}
-
-// update changes a stored report. It changes a copy, so reports handed out
-// by Get, which share their checks with the stored one, don't change under
-// their reader.
-func (t *Tester) update(key string, change func(r *Result)) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	old := t.results[key]
-	if old == nil || t.running == key {
-		return
+	if r := t.table.Get(key); r != nil && t.running != key {
+		r.Posted, r.CommentURL = body, url
+		t.table.Put(key, r)
 	}
-	r := *old
-	r.Checks = slices.Clone(old.Checks)
-	for i := range r.Checks {
-		r.Checks[i].Screenshots = slices.Clone(r.Checks[i].Screenshots)
-	}
-	change(&r)
-	t.results[key] = &r
-	t.table.Put(key, &r)
 }
 
-// IssueComment is what the comment on an issue says, in parts, so the
-// developer's verdicts on the screenshots can change its AC rows.
+// IssueComment is what the comment on an issue says, in parts.
 type IssueComment struct {
 	Intro   string     `json:"intro"`   // "Tested at `venue` on `commit`, which includes #1, #2." and the setup
 	ACs     []ACResult `json:"acs"`     // one row per AC
@@ -223,9 +182,7 @@ type ACResult struct {
 	Value  string `json:"value"`  // the value that decides it
 }
 
-// Markdown is the comment for the issue, in the team's /test-me format. The
-// developer's verdicts on the screenshots of an AC's checks decide its row:
-// one rejected screenshot fails it, and all approved pass it.
+// Markdown is the comment for the issue, in the team's /test-me format.
 func (r *Result) Markdown() string {
 	c := r.Comment
 	if c == nil {
@@ -234,19 +191,12 @@ func (r *Result) Markdown() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "## UI test on the local stack, %s\n\n%s\n\n", r.Finished.Format("2006-01-02"), strings.TrimSpace(c.Intro))
 	b.WriteString("| AC | Result |\n|---|---|\n")
-	checked, shots := 0, 0
 	for _, ac := range c.ACs {
-		result, value, judged, total := r.judge(ac)
-		checked += judged
-		shots += total
-		mark := map[string]string{"pass": "✅", "fail": "❌"}[result]
+		mark := map[string]string{"pass": "✅", "fail": "❌"}[ac.Result]
 		if mark == "" {
 			mark = "not run:"
 		}
-		fmt.Fprintf(&b, "| %s %s | %s %s |\n", ac.AC, cell(ac.Title), mark, cell(value))
-	}
-	if shots > 0 && checked > 0 {
-		fmt.Fprintf(&b, "\nScreenshots checked by hand: %d of %d.\n", checked, shots)
+		fmt.Fprintf(&b, "| %s %s | %s %s |\n", ac.AC, cell(ac.Title), mark, cell(ac.Value))
 	}
 	if s := strings.TrimSpace(c.Server); s != "" {
 		fmt.Fprintf(&b, "\n%s\n", s)
@@ -263,69 +213,46 @@ func (r *Result) Markdown() string {
 	return b.String()
 }
 
-// judge is an AC's result and value with the developer's verdicts on the
-// screenshots of its checks, and how many of those have a verdict.
-func (r *Result) judge(ac ACResult) (result, value string, judged, total int) {
-	approved, rejected := 0, []string{}
-	for _, ch := range r.Checks {
-		if ch.AC != ac.AC {
-			continue
-		}
-		for _, sh := range ch.Screenshots {
-			total++
-			switch sh.Verdict {
-			case "approved":
-				approved++
-			case "rejected":
-				rejected = append(rejected, or(sh.Note, "not as expected in the screenshot"))
-			}
+// acRows reads the AC table of a comment: whether each AC in it passed. An
+// AC with several rows passes if all of them do.
+func acRows(comment string) map[string]bool {
+	passed := map[string]bool{}
+	for _, m := range acRow.FindAllStringSubmatch(strings.ReplaceAll(comment, `\|`, " "), -1) {
+		for _, id := range acID.FindAllString(m[1], -1) {
+			before, seen := passed[id]
+			passed[id] = strings.HasPrefix(m[2], "✅") && (before || !seen)
 		}
 	}
-	result, value = ac.Result, ac.Value
-	switch {
-	case len(rejected) > 0:
-		result, value = "fail", "checked by hand: "+strings.Join(rejected, "; ")
-	case total > 0 && approved == total:
-		result, value = "pass", value+" (checked by hand)"
-	}
-	return result, value, approved + len(rejected), total
+	return passed
 }
 
-// Passed reports whether the issue is done: every AC passes, with the
-// developer's verdicts, and nothing is missing.
-func (r *Result) Passed() bool {
-	if r.Comment == nil || len(r.Comment.ACs) == 0 || len(r.Comment.Missing) > 0 {
-		return false
+// Passed reports whether a comment says the issue is done: every AC passed
+// and nothing is missing. It reads the text, so your edits count.
+func Passed(comment string) bool {
+	rows := acRows(comment)
+	for _, ok := range rows {
+		if !ok {
+			return false
+		}
 	}
-	return !slices.ContainsFunc(r.Comment.ACs, func(ac ACResult) bool {
-		result, _, _, _ := r.judge(ac)
-		return result != "pass"
-	})
+	return len(rows) > 0 && !strings.Contains(comment, "### Missing")
 }
 
 var (
 	acID = regexp.MustCompile(`AC-\d+(?:\.\d+)*`)
+	// A row of the comment's table. Groups: the AC (or a few), the result.
+	acRow = regexp.MustCompile(`(?m)^\|\s*(AC-\d+(?:\.\d+)*(?:\s*(?:,|/|&|and)\s*AC-\d+(?:\.\d+)*)*)[^|\n]*\|\s*([^|\n]*)\|`)
 	// A list item that starts with an AC: "- [ ] **AC-1** ..." or, for an
 	// example, "- **AC-1.1 ✅ ...**". Groups: the box's content, the AC.
 	acItem = regexp.MustCompile(`(?m)^[ \t]*[-*] (?:\[([ xX])\] )?\**(AC-\d+(?:\.\d+)*)`)
 )
 
-// TickACs returns an issue's description with the boxes of the ACs that
-// passed ticked. An AC passes by its own row in the comment, or when every
-// example listed for it has a passing row; a row that didn't pass keeps it open.
-// Nothing is ever unticked.
-func (r *Result) TickACs(body string) string {
-	if r.Comment == nil {
-		return body
-	}
-	passed := map[string]bool{}
-	for _, ac := range r.Comment.ACs {
-		result, _, _, _ := r.judge(ac)
-		for _, id := range acID.FindAllString(ac.AC, -1) {
-			before, seen := passed[id]
-			passed[id] = result == "pass" && (before || !seen)
-		}
-	}
+// TickACs returns an issue's description with the boxes of the ACs ticked
+// that passed according to the comment. An AC passes by its own row, or when
+// every example listed for it has a passing row; a row that didn't pass keeps
+// it open. Nothing is ever unticked.
+func TickACs(body, comment string) string {
+	passed := acRows(comment)
 	items := acItem.FindAllStringSubmatchIndex(body, -1)
 	done := func(id string) bool {
 		for other, ok := range passed {

@@ -101,64 +101,81 @@ func TestShotFromPath(t *testing.T) {
 	}
 }
 
-// Without screenshot verdicts, the comment keeps Claude's results; a table
-// cell can't break the table.
+// comment is a test's comment with these AC rows.
+func comment(missing []string, acs ...ACResult) string {
+	return (&Result{Comment: &IssueComment{Intro: "Tested.", ACs: acs, Missing: missing}}).Markdown()
+}
+
 func TestTickACs(t *testing.T) {
-	r := &Result{
-		Checks: []Check{{AC: "AC-3.1", Screenshots: []Shot{{File: "a.png", Verdict: "rejected"}}}},
-		Comment: &IssueComment{ACs: []ACResult{
-			{AC: "AC-1.1", Result: "pass"}, {AC: "AC-1.2", Result: "pass"},
-			{AC: "AC-2.1", Result: "pass"}, // AC-2.2 has no row
-			{AC: "AC-3.1", Result: "pass"}, // rejected by hand
-			{AC: "AC-4", Result: "pass"},
-			{AC: "AC-5", Result: "pass"}, {AC: "AC-5.1", Result: "not_run"},
-			{AC: "AC-10", Result: "pass"},
-		}},
-	}
+	text := comment(nil,
+		ACResult{AC: "AC-1.1", Title: "a | see AC-7", Result: "pass", Value: "x | y"}, ACResult{AC: "AC-1.2", Result: "pass"},
+		ACResult{AC: "AC-2.1", Result: "pass"}, // AC-2.2 has no row
+		ACResult{AC: "AC-3.1", Result: "pass"},
+		ACResult{AC: "AC-4", Result: "pass"},
+		ACResult{AC: "AC-5", Result: "pass"}, ACResult{AC: "AC-5.1", Result: "not_run"},
+		ACResult{AC: "AC-10, AC-11", Result: "pass"})
+	text = strings.Replace(text, "| AC-3.1  | ✅", "| AC-3.1  | ❌", 1) // your edit
 	body := "See AC-2.\r\n- [ ] **AC-1** one\r\n  - **AC-1.1 ✅ a**\r\n  - **AC-1.2 ❌ b** as in AC-2.2\r\n" +
 		"- [ ] **AC-2** two\n  - **AC-2.1 ✅ a**\n  - **AC-2.2 ✅ b**\n- [ ] **AC-3** three\n  - **AC-3.1 ✅ a**\n" +
-		"- [ ] AC-4 four\n- [ ] **AC-5** five\n- [x] **AC-6** six\n- [ ] **AC-7** (removed)\n- [ ] **AC-10** ten\n- [ ] no AC\n"
+		"- [ ] AC-4 four\n- [ ] **AC-5** five\n- [x] **AC-6** six\n- [ ] **AC-7** (removed)\n- [ ] **AC-10** ten\n- [ ] **AC-11** eleven\n- [ ] no AC\n"
 	want := body
-	for _, ac := range []string{"**AC-1** one", "AC-4 four", "**AC-10** ten"} {
+	for _, ac := range []string{"**AC-1** one", "AC-4 four", "**AC-10** ten", "**AC-11** eleven"} {
 		want = strings.Replace(want, "[ ] "+ac, "[x] "+ac, 1)
 	}
-	if got := r.TickACs(body); got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	if got := TickACs(body, text); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s\ncomment:\n%s", got, want, text)
 	}
 }
 
 func TestPassed(t *testing.T) {
-	result := func(ac, verdict string, missing ...string) *Result {
-		return &Result{
-			Checks:  []Check{{AC: "AC-1", Screenshots: []Shot{{File: "a.png", Verdict: verdict}}}},
-			Comment: &IssueComment{ACs: []ACResult{{AC: "AC-1", Result: ac}}, Missing: missing},
-		}
-	}
+	pass, fail, notRun := ACResult{AC: "AC-1", Result: "pass"}, ACResult{AC: "AC-2", Result: "fail"}, ACResult{AC: "AC-3", Result: "not_run"}
 	for name, c := range map[string]struct {
-		r    *Result
+		text string
 		want bool
 	}{
-		"pass":             {result("pass", ""), true},
-		"fail":             {result("fail", ""), false},
-		"not run":          {result("not_run", ""), false},
-		"fail, approved":   {result("fail", "approved"), true},
-		"pass, rejected":   {result("pass", "rejected"), false},
-		"something absent": {result("pass", "approved", "#2 isn't merged"), false},
-		"no comment":       {&Result{}, false},
+		"pass":             {comment(nil, pass), true},
+		"one failed":       {comment(nil, pass, fail), false},
+		"one not run":      {comment(nil, pass, notRun), false},
+		"something absent": {comment([]string{"#2 isn't merged"}, pass), false},
+		"no ACs":           {comment(nil), false},
+		"your own words":   {"looks good", false},
 	} {
-		if got := c.r.Passed(); got != c.want {
-			t.Errorf("%s: got %v", name, got)
+		if got := Passed(c.text); got != c.want {
+			t.Errorf("%s: got %v for:\n%s", name, got, c.text)
 		}
 	}
 }
 
-func TestMarkdownWithoutVerdicts(t *testing.T) {
-	r := &Result{Comment: &IssueComment{Intro: "Tested.", ACs: []ACResult{
-		{AC: "AC-1", Title: "a | b", Result: "not_run", Value: "needs a\nterminal"},
-	}}}
-	md := r.Markdown()
-	if !strings.Contains(md, "| AC-1 a \\| b | not run: needs a terminal |") || strings.Contains(md, "checked by hand") ||
-		strings.Contains(md, "### Missing") {
+// A table cell can't break the comment's table.
+func TestMarkdown(t *testing.T) {
+	md := comment(nil, ACResult{AC: "AC-1", Title: "a | b", Result: "not_run", Value: "needs a\nterminal"})
+	if !strings.Contains(md, "| AC-1 a \\| b | not run: needs a terminal |") || strings.Contains(md, "### Missing") {
 		t.Errorf("got:\n%s", md)
+	}
+}
+
+// The report holds everything, escaped, with the screenshots inside.
+func TestReport(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "a.png"), []byte("\x89PNG\r\n\x1a\nrest"), 0o600)
+	os.WriteFile(filepath.Join(dir, "b.png"), []byte("<script>not an image</script>"), 0o600)
+	r := &Result{Title: "<b>Notice</b>", Summary: "One `fails`.", Output: dir, Checks: []Check{
+		{AC: "AC-1", Check: "Saved", Result: "pass", Screenshots: []Shot{{File: "a.png", Verify: "reads `2 hours`"}}},
+		{AC: "AC-2", Check: "Refused", Result: "fail", Observed: "<img src=x>", Screenshots: []Shot{{File: "b.png"}}},
+	}, Comment: &IssueComment{ACs: []ACResult{{AC: "AC-1", Result: "pass"}}}}
+	path, err := r.writeReport("acme/shop#7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	html := string(b)
+	for _, want := range []string{"&lt;b&gt;Notice", "One <code>fails</code>.", "1 failed", "1 passed", `src="data:image/png;base64,`,
+		"reads <code>2 hours</code>", "&lt;img src=x&gt;", "b.png is gone", "| AC-1  | ✅", "https://github.com/acme/shop/issues/7"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("report is missing %q", want)
+		}
+	}
+	if strings.Index(html, "Refused") > strings.Index(html, "Saved") {
+		t.Error("failed checks should come first")
 	}
 }

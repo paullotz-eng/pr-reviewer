@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UI test of {{.Key}}</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#fff, #14171c); --fg: light-dark(#1c2128, #dfe4ea); --muted: light-dark(#5b6572, #98a2b0);
+    --line: light-dark(#dde2e8, #2c333d); --soft: light-dark(#f5f7f9, #1b2027);
+    --pass: light-dark(#1a7f37, #57c271); --fail: light-dark(#c62828, #ff7b72); --not_run: light-dark(#8a5a00, #e0b050);
+  }
+  body { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; background: var(--bg); color: var(--fg); font: 15px/1.55 system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 24px; line-height: 1.25; text-wrap: balance; }
+  h2 { margin: 40px 0 8px; font-size: 18px; }
+  h3 { margin: 0; font-size: 16px; }
+  a { color: inherit; }
+  p { margin: 6px 0; }
+  code { padding: 1px 4px; border-radius: 4px; background: var(--soft); font: .9em ui-monospace, monospace; overflow-wrap: anywhere; }
+  pre, .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre { padding: 12px; border-radius: 6px; background: var(--soft); font: 13px/1.5 ui-monospace, monospace; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .summary { margin: 16px 0; font-size: 17px; }
+  .counts { display: flex; flex-wrap: wrap; gap: 4px 16px; font-weight: 600; }
+  .pass { color: var(--pass); } .fail { color: var(--fail); } .not_run { color: var(--not_run); }
+  table { width: 100%; margin-top: 20px; border-collapse: collapse; }
+  td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); vertical-align: top; }
+  td:not(:nth-child(2)) { white-space: nowrap; }
+  td a { text-decoration: none; } td a:hover { text-decoration: underline; }
+  article { padding: 24px 0; border-top: 1px solid var(--line); scroll-margin-top: 8px; }
+  dl { display: grid; grid-template-columns: 90px 1fr; gap: 6px 12px; margin: 10px 0; }
+  dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+  figure { margin: 18px 0 0; }
+  figcaption { margin-bottom: 6px; }
+  img { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+  details { margin-top: 12px; } summary { cursor: pointer; color: var(--muted); }
+  @media (max-width: 560px) { dl { grid-template-columns: 1fr; gap: 0; } dd { margin-bottom: 8px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>{{or .Title .Key}}</h1>
+  <p class="meta"><a href="{{.Link}}">{{.Key}}</a> · UI test on the local stack, {{.Finished.Format "Mon 2 Jan 2006 15:04"}}{{with .HeadSHA}} · commit <code>{{short .}}</code>{{end}}
+    {{- with .CommentURL}} · <a href="{{.}}">comment posted</a>{{end}}</p>
+  {{- with .Error}}
+  <p class="fail text">The test didn't finish: {{.}}</p>
+  {{- end}}
+  {{- with .Summary}}
+  <p class="summary">{{prose .}}</p>
+  {{- end}}
+  <div class="counts">
+    {{- with index .Counts "fail"}}<span class="fail">{{.}} failed</span>{{end}}
+    {{- with index .Counts "not_run"}}<span class="not_run">{{.}} not run</span>{{end}}
+    {{- with index .Counts "pass"}}<span class="pass">{{.}} passed</span>{{end}}
+  </div>
+</header>
+
+{{- if .Checks}}
+<table>
+  {{- range $i, $c := .Checks}}
+  <tr><td>{{.AC}}</td><td><a href="#check-{{$i}}">{{prose .Check}}</a></td><td class="{{.Result}}">{{result .Result}}</td></tr>
+  {{- end}}
+</table>
+
+<h2>Checks</h2>
+{{- range $i, $c := .Checks}}
+<article id="check-{{$i}}">
+  <h3>{{with .AC}}{{.}} · {{end}}{{prose .Check}}</h3>
+  <p class="{{.Result}}">{{result .Result}}</p>
+  <dl>
+    <dt>Expected</dt><dd>{{prose .Expected}}</dd>
+    <dt>Seen</dt><dd>{{prose .Observed}}</dd>
+  </dl>
+  {{- range .Screenshots}}
+  <figure>
+    {{- with .Verify}}<figcaption>{{prose .}}</figcaption>{{end}}
+    {{- with $.Image .File}}<img src="{{.}}" alt="Screenshot of {{$c.Check}}" loading="lazy">{{else}}<p class="meta">The screenshot {{.File}} is gone.</p>{{end}}
+  </figure>
+  {{- end}}
+  {{- with .Details}}
+  <details><summary>Notes and requests</summary><div class="text">{{prose .}}</div></details>
+  {{- end}}
+</article>
+{{- end}}
+{{- end}}
+
+{{- with .Text}}
+<h2>Comment for the issue</h2>
+<pre>{{.}}</pre>
+{{- end}}
+{{- with .Observations}}
+<h2>Also noticed</h2>
+<div class="text">{{prose .}}</div>
+{{- end}}
+{{- with .TestSteps}}
+<h2>Test it by hand</h2>
+<ol>{{range .}}<li>{{prose .}}</li>{{end}}</ol>
+{{- end}}
+{{- with .Cleanup}}
+<h2>Cleanup</h2>
+<div class="text">{{prose .}}</div>
+{{- end}}
+</body>
+</html>

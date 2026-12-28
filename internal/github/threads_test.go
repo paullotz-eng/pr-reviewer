@@ -50,10 +50,10 @@ func TestParseMyPRs(t *testing.T) {
 	}
 	first := prs[0]
 	if first.Key() != "acme/shop#200" || first.Author != "octo-me" || first.ReviewDecision != "APPROVED" ||
-		first.Threads != 6 || first.Unresolved != 1 || first.HeadRef != "feature-1" || first.State != "OPEN" {
+		first.Unresolved != 1 {
 		t.Errorf("first = %+v", first)
 	}
-	if prs[1].ReviewRequests != 5 || !prs[2].IsDraft || !prs[2].MergedAt.IsZero() {
+	if !prs[2].IsDraft {
 		t.Errorf("prs = %+v", prs)
 	}
 }

@@ -7,8 +7,8 @@ import (
 )
 
 // store keeps the latest review per PR. It reads the database every time: the
-// web app and the terminal UI may run side by side, and each has to see what
-// the other reviewed and posted.
+// app may be open in two windows, and each has to see what the other reviewed
+// and posted.
 type store struct {
 	mu    sync.Mutex // one read-change-write at a time
 	table *db.Table[Review]

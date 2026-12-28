@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"pr-reviewer/internal/claude"
@@ -38,13 +39,10 @@ type Check struct {
 	Screenshots []Shot `json:"screenshots"`
 }
 
-// Shot is a screenshot of a check. On an issue test the developer checks
-// each one by hand: Verify says what to look for, Verdict is their answer.
+// Shot is a screenshot of a check.
 type Shot struct {
-	File    string `json:"file"`              // file name in Result.Output
-	Verify  string `json:"verify,omitempty"`  // what it shows if the check holds
-	Verdict string `json:"verdict,omitempty"` // "approved", "rejected" or "" (not checked yet)
-	Note    string `json:"note,omitempty"`    // what's wrong, with a rejection
+	File   string `json:"file"`             // file name in Result.Output
+	Verify string `json:"verify,omitempty"` // issue tests: what it shows if the check holds
 }
 
 // UnmarshalJSON also reads a bare path: PR tests, and reports stored before
@@ -68,12 +66,12 @@ type Result struct {
 	Observations string   `json:"observations"`
 
 	// Issue tests: the comment for the issue, rendered in the team's format
-	// with the developer's verdicts on the screenshots (see Markdown), and
-	// once posted, its text and URL.
+	// (see Markdown), and once posted, its text and URL.
 	Comment    *IssueComment `json:"comment,omitempty"`
 	Posted     string        `json:"posted,omitempty"`
 	CommentURL string        `json:"commentUrl,omitempty"`
 
+	Title    string    `json:"title,omitempty"` // of the PR or issue
 	Error    string    `json:"error,omitempty"` // the run failed before Claude reported
 	HeadSHA  string    `json:"headSha"`         // the PR's head, or for an issue the checkout's HEAD
 	Started  time.Time `json:"started"`
@@ -118,7 +116,7 @@ type Tester struct {
 	started time.Time          // when it started
 	cancel  context.CancelFunc // stops the running test
 	done    chan struct{}      // closed when the running test ends
-	results map[string]*Result // by github.Key
+	lock    *os.File           // held while a test runs, see lockStack
 }
 
 // New returns a tester that keeps reports in d, and their screenshots in
@@ -129,7 +127,7 @@ func New(ctx context.Context, opts Options, d *db.DB, shots string) (*Tester, er
 		return nil, fmt.Errorf("ui-test-dir %s: no git origin: %v", opts.Dir, err)
 	}
 	table := db.NewTable[Result](d, "uitests")
-	return &Tester{opts: opts, repo: repoOf(string(out)), ctx: ctx, table: table, shots: shots, results: table.All()}, nil
+	return &Tester{opts: opts, repo: repoOf(string(out)), ctx: ctx, table: table, shots: shots}, nil
 }
 
 // repoOf returns owner/name from a git remote URL (ssh or https).
@@ -163,12 +161,38 @@ func (t *Tester) Dir() string {
 // which PR is being tested ("" = none).
 func (t *Tester) Get(key string) (res *Result, running bool, busy string) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-	if r := t.results[key]; r != nil {
-		c := *r
-		res = &c
+	running, busy = t.running == key, t.running
+	t.mu.Unlock()
+	// From the database every time: the app may be open in two windows.
+	return t.table.Get(key), running, busy
+}
+
+// Running returns the key of the PR or issue being tested ("" = none).
+func (t *Tester) Running() string {
+	if t == nil {
+		return ""
 	}
-	return res, t.running == key, t.running
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.running
+}
+
+// lockStack makes sure one test uses the local stack at a time, also when the
+// app is open in two windows: it holds a lock on a file, which the
+// system releases if the app dies. It returns nil if a test runs elsewhere.
+func (t *Tester) lockStack() (*os.File, error) {
+	if err := os.MkdirAll(t.shots, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(filepath.Join(t.shots, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		f.Close()
+		return nil, errors.New("a test runs in another pr-reviewer window, wait for it or stop it there")
+	}
+	return f, nil
 }
 
 // Started returns when the running test started.
@@ -224,6 +248,11 @@ func (t *Tester) start(key, sha string, test func(ctx context.Context, res *Resu
 	if t.running != "" {
 		return fmt.Errorf("%s is being tested, wait for it or stop it", t.running)
 	}
+	lock, err := t.lockStack()
+	if err != nil {
+		return err
+	}
+	t.lock = lock
 	runCtx, cancel := context.WithTimeout(t.ctx, 60*time.Minute)
 	t.running, t.cancel, t.done, t.started = key, cancel, make(chan struct{}), time.Now()
 	go t.run(runCtx, key, sha, test)
@@ -271,10 +300,11 @@ func (t *Tester) run(ctx context.Context, key, sha string, test func(ctx context
 	res.Finished = time.Now()
 	log.Printf("UI tested %s in %s: %s", key, res.Finished.Sub(res.Started).Round(time.Second), or(res.Error, res.Summary))
 
+	res.writeFinished(key)
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.results[key] = res
 	t.table.Put(key, res)
+	t.lock.Close() // releases it
 	t.cancel()
 	close(t.done)
 	t.running, t.cancel = "", nil
@@ -286,6 +316,7 @@ func (t *Tester) testPR(ctx context.Context, repo string, n int, res *Result) er
 	if err != nil {
 		return err
 	}
+	res.Title = pr.Title
 	notes, err := t.notes()
 	if err != nil {
 		return err

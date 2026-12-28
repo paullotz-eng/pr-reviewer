@@ -1,6 +1,5 @@
-// Package tui is the app in a terminal: the PRs to review, Claude's review of
-// one, and posting its comments. It does what the web app's To review does,
-// on the same reviews.
+// Package tui is the app in a terminal: the PRs to review with Claude's
+// reviews, your own PRs, and the issues to test.
 package tui
 
 import (
@@ -9,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,16 +19,20 @@ import (
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/totest"
+	"pr-reviewer/internal/uitest"
 )
 
 // This file has the program, its messages and what runs in the background;
-// list.go the PR list; mine.go your own PRs; help.go the shortcuts; review.go a review; diff.go a PR's diff; text.go
+// list.go the PR list; mine.go your own PRs; testing.go the UI tests; help.go the shortcuts; review.go a review; diff.go a PR's diff; text.go
 // styles and text helpers.
 
 // App is what the terminal UI works on.
 type App struct {
 	PRs      *prlist.List // to review
 	Mine     *prlist.Mine // your own
+	ToTest   *totest.List
+	Tester   *uitest.Tester // nil = UI tests are off
 	Reviewer *review.Reviewer
 	Usage    *claude.UsageTracker
 }
@@ -45,6 +49,8 @@ const (
 	listScreen   screen = iota
 	mineScreen          // your PRs
 	minePRScreen        // one of them: what it needs to merge, and its open threads
+	testScreen          // the issues to test
+	jobScreen           // the UI test of an issue or PR
 	reviewScreen
 	diffScreen
 	helpScreen
@@ -60,6 +66,11 @@ type model struct {
 	helpTop       int
 	list          listModel
 	mine          mineModel
+	test          testModel
+	job           *jobModel               // the UI test shown
+	jobs          map[string]*jobModel    // by key: your edits stay when you leave
+	jobFrom       screen                  // where you opened it
+	testing       string                  // key of what is being tested, "" = nothing
 	open          *reviewModel            // the PR shown, nil on the list
 	opened        map[string]*reviewModel // by PR key: what you ticked and edited stays when you leave
 	diff          diffModel
@@ -77,7 +88,9 @@ func newModel(ctx context.Context, a App) *model {
 		App: a, ctx: ctx, width: 80, height: 24,
 		list:   listModel{input: in, loading: true, filter: prlist.Filter{Sort: "updated"}},
 		mine:   mineModel{loading: true},
+		test:   testModel{loading: true},
 		opened: map[string]*reviewModel{},
+		jobs:   map[string]*jobModel{},
 	}
 }
 
@@ -126,7 +139,7 @@ type (
 )
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.loadList(false), m.loadMine(false), m.spinTick(), refreshTick())
+	return tea.Batch(m.loadList(false), m.loadMine(false), m.loadBoard(false), m.spinTick(), refreshTick())
 }
 
 // spinTick redraws: fast while a spinner shows, else just for the "5m ago"s.
@@ -150,9 +163,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.diff.wrap(m.width)
 	case spinMsg:
 		m.spin++
-		return m, m.spinTick()
+		return m, tea.Batch(m.watchTest(), m.spinTick())
 	case refreshMsg:
-		return m, tea.Batch(m.loadList(true), m.loadMine(true), refreshTick())
+		return m, tea.Batch(m.loadList(true), m.loadMine(true), m.loadBoard(true), refreshTick())
 	case listMsg:
 		m.gotList(msg)
 	case reviewMsg:
@@ -160,6 +173,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.loadList(false), m.loadMine(false)) // for the status in the lists
 	case mineMsg:
 		m.gotMine(msg)
+	case boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg:
+		return m, m.testUpdate(msg)
 	case threadsMsg:
 		if msg.key == m.mine.cursor {
 			m.mine.threadsLoading, m.mine.threads, m.mine.threadsErr = false, msg.threads, msg.err
@@ -167,7 +182,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case postedMsg:
 		return m, m.gotPosted(msg)
 	case editedMsg:
-		m.gotEdit(msg)
+		if msg.index == commentIndex {
+			m.gotComment(msg)
+		} else {
+			m.gotEdit(msg)
+		}
 	case diffMsg:
 		if m.screen == diffScreen && msg.key == m.diff.key {
 			m.diff.got(msg, m.width, m.bodyHeight())
@@ -197,16 +216,18 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		m.before, m.screen, m.helpTop = m.screen, helpScreen, 0
 		return nil
 	}
-	if m.screen == listScreen && !typing || m.screen == mineScreen {
+	if m.screen == listScreen && !typing || m.screen == mineScreen || m.screen == testScreen {
+		views := []screen{listScreen, mineScreen, testScreen}
+		at := slices.Index(views, m.screen)
 		switch k.String() {
-		case "tab", "shift+tab":
-			m.screen = map[screen]screen{listScreen: mineScreen, mineScreen: listScreen}[m.screen]
+		case "tab":
+			m.screen = views[(at+1)%len(views)]
 			return nil
-		case "1":
-			m.screen = listScreen
+		case "shift+tab":
+			m.screen = views[(at+len(views)-1)%len(views)]
 			return nil
-		case "2":
-			m.screen = mineScreen
+		case "1", "2", "3":
+			m.screen = views[k.String()[0]-'1']
 			return nil
 		}
 	}
@@ -215,6 +236,10 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.mineKey(k)
 	case minePRScreen:
 		return m.minePRKey(k)
+	case testScreen:
+		return m.testListKey(k)
+	case jobScreen:
+		return m.jobKey(k)
 	case helpScreen:
 		return m.helpKey(k)
 	case reviewScreen:
@@ -237,6 +262,17 @@ func (m *model) quit() tea.Cmd {
 			edits++
 		}
 	}
+	for _, j := range m.jobs {
+		if j.posting || j.starting {
+			running++
+		}
+		if j.edited {
+			edits++
+		}
+	}
+	if m.Tester.Running() != "" {
+		running++
+	}
 	if running+edits == 0 || m.quitting {
 		return tea.Quit
 	}
@@ -257,6 +293,10 @@ func (m *model) View() tea.View {
 		head, body, keys = m.mineView()
 	case minePRScreen:
 		head, body, keys = m.minePRView()
+	case testScreen:
+		head, body, keys = m.testListView()
+	case jobScreen:
+		head, body, keys = m.jobView()
 	case helpScreen:
 		head, body, keys = m.helpView()
 	case reviewScreen:
@@ -281,11 +321,16 @@ func (m *model) View() tea.View {
 
 // busy reports whether something is loading, being reviewed or posted.
 func (m *model) busy() bool {
-	if m.list.loading || m.mine.loading || m.mine.threadsLoading || m.diff.loading {
+	if m.list.loading || m.mine.loading || m.mine.threadsLoading || m.diff.loading || m.test.loading || m.testing != "" {
 		return true
 	}
 	for _, r := range m.opened {
 		if r.loading || r.posting {
+			return true
+		}
+	}
+	for _, j := range m.jobs {
+		if j.planLoading || j.starting || j.posting {
 			return true
 		}
 	}
@@ -306,9 +351,12 @@ func (m *model) menu() string {
 		}
 		return faint.Render(" " + text + " ")
 	}
-	menu := tab(listScreen, "1 To review") + " " + tab(mineScreen, "2 My PRs")
+	menu := tab(listScreen, "1 To review") + " " + tab(mineScreen, "2 My PRs") + " " + tab(testScreen, "3 To test")
 	if ready > 0 {
 		menu += green.Render(fmt.Sprintf(" ✓ %d ready to merge", ready))
+	}
+	if m.testing != "" {
+		menu += yellow.Render(" " + m.spinner() + " testing " + m.testing)
 	}
 	return menu
 }

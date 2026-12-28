@@ -14,17 +14,14 @@ import (
 // settings are the command-line flags; see -h. Any of them can also be set in
 // the config file.
 type settings struct {
-	addr            string
 	repo            string
 	limit           int
 	model           string
-	standupModel    string
 	team            string
 	clones          string
 	conventions     string
 	conventionsFile string
 	store           string
-	noOpen          bool
 	ccStyle         string
 	watch           time.Duration
 	uiTestURL       string
@@ -44,16 +41,12 @@ func parseSettings() settings {
 	cacheDir, _ := os.UserCacheDir()
 
 	var s settings
-	flag.StringVar(&s.addr, "addr", "127.0.0.1:7777",
-		"listen address")
 	flag.StringVar(&s.repo, "repo", "",
 		"owner/name to list PRs from (default: PRs where your review is requested)")
 	flag.IntVar(&s.limit, "limit", 30,
 		"number of PRs to list")
 	flag.StringVar(&s.model, "model", "",
 		"claude model to review with (default: claude CLI default)")
-	flag.StringVar(&s.standupModel, "standup-model", "haiku",
-		"claude model that writes the standup note")
 	flag.StringVar(&s.team, "team", "",
 		"org/team-slug whose PRs get a team tag and are reviewed automatically")
 	flag.StringVar(&s.clones, "clones", filepath.Join(home, "Code"),
@@ -63,15 +56,13 @@ func parseSettings() settings {
 	flag.StringVar(&s.conventionsFile, "conventions-file", "",
 		"local conventions doc, used if the PR's repo has none at -conventions")
 	flag.StringVar(&s.store, "store", filepath.Join(cacheDir, "pr-reviewer", "pr-reviewer.db"),
-		"SQLite database that keeps reviews, drafts, standup notes, UI test reports and plan usage across restarts")
-	flag.BoolVar(&s.noOpen, "no-open", false,
-		"don't open the browser")
+		"SQLite database that keeps reviews, UI test reports and plan usage across restarts")
 	flag.StringVar(&s.ccStyle, "cc-style", "badge",
 		`comment prefix like the Pullpo Conventional Comments extension: "badge" (its default) or "plain"`)
-	flag.DurationVar(&s.watch, "watch", 10*time.Minute,
-		"how often to check for new PRs by -team members and review them automatically (0 disables)")
+	flag.DurationVar(&s.watch, "watch", 0,
+		"how often to check for new PRs by -team members and review them automatically, like 10m (0 = off)")
 	flag.StringVar(&s.uiTestURL, "ui-test-url", "",
-		"URL of your local stack; with -ui-test-dir, adds a button that has Claude test a PR there with Playwright")
+		"URL of your local stack; with -ui-test-dir, Claude can test issues and PRs there with Playwright")
 	flag.StringVar(&s.uiTestDir, "ui-test-dir", "",
 		"checkout the local stack runs from; only PRs of its repo can be tested, once checked out there")
 	flag.StringVar(&s.uiTestNotes, "ui-test-notes", "",

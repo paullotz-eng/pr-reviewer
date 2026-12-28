@@ -99,7 +99,7 @@ func (m *model) mineView() (head, body, keys string) {
 			lines = append(lines, m.mineItem(l.items[i], i == sel))
 		}
 	}
-	return head, strings.Join(lines, "\n"), "enter what it needs · r refresh · o browser · tab to review · ? all keys · q quit"
+	return head, strings.Join(lines, "\n"), "enter what it needs · r refresh · o browser · tab next view · ? all keys · q quit"
 }
 
 func (m *model) mineItem(pr prlist.MineItem, selected bool) string {
@@ -152,6 +152,8 @@ func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
 	case "r":
 		l.loading, l.threadsLoading = true, true
 		return tea.Batch(m.loadMine(true), m.loadThreads(pr.PR))
+	case "u":
+		return m.openPRTest(pr.PR)
 	case "v":
 		m.home = minePRScreen
 		return m.openPR(pr.PR)
@@ -163,7 +165,7 @@ func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
 
 func (m *model) minePRView() (head, body, keys string) {
 	l := &m.mine
-	keys = "j/k scroll · v self-review · r refresh · o browser · ? all keys · esc back"
+	keys = "j/k scroll · v self-review · u UI test · r refresh · o browser · ? all keys · esc back"
 	// Merged meanwhile: don't show another PR in its place.
 	if len(l.items) == 0 || l.items[l.index()].Key() != l.cursor {
 		return bold.Render("My PRs"), faint.Render("This PR isn't open anymore."), "esc back"

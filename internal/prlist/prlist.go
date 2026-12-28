@@ -1,6 +1,5 @@
 // Package prlist is the list of PRs to review: loading it from GitHub, with
-// your approvals and the state of their reviews, and filtering it. The web
-// app and the terminal UI share it.
+// your approvals and the state of their reviews, and filtering it.
 package prlist
 
 import (
@@ -33,26 +32,18 @@ type Filter struct {
 	Searched string // GitHub search the list came from ("" = default list)
 	Sort     string // "updated" (default) or "created"
 	Show     string // "" (all), "team" or "approved" (by you)
-	Created  int    // only PRs created within this many days (0 = any time)
-	Updated  int    // only PRs updated within this many days (0 = any time)
 }
 
 // Apply returns the matching PRs, sorted, without changing prs.
-func (f Filter) Apply(prs []Item, now time.Time) []Item {
+func (f Filter) Apply(prs []Item) []Item {
 	var terms []string
 	if f.Q != f.Searched { // else GitHub already matched it
 		terms = strings.Fields(strings.ToLower(f.Q))
-	}
-	within := func(t time.Time, days int) bool {
-		return days == 0 || now.Sub(t) <= time.Duration(days)*24*time.Hour
 	}
 
 	var matches []Item
 	for _, pr := range prs {
 		if f.Show == "team" && !pr.Team || f.Show == "approved" && pr.Approval == nil {
-			continue
-		}
-		if !within(pr.CreatedAt, f.Created) || !within(pr.UpdatedAt, f.Updated) {
 			continue
 		}
 		text := strings.ToLower(fmt.Sprintf("%s %s %s #%d", pr.Title, pr.Author, pr.Repo, pr.Number))
@@ -143,23 +134,6 @@ func (l *List) Load(ctx context.Context, f Filter, refresh bool) ([]Item, error)
 		items = append(items, item)
 	}
 	return items, nil
-}
-
-// Find returns a PR that was listed before.
-func (l *List) Find(key string) (github.PR, bool) {
-	if l == nil {
-		return github.PR{}, false
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	for _, prs := range l.lists {
-		for _, pr := range prs {
-			if pr.Key() == key {
-				return pr, true
-			}
-		}
-	}
-	return github.PR{}, false
 }
 
 // approvedPRs returns the open PRs you approved, from the cache unless refresh

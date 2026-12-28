@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,10 +16,12 @@ import (
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/totest"
+	"pr-reviewer/internal/uitest"
 )
 
 // newTestModel has two PRs to review, #1 with a stored review, and two of your
-// own, #8 ready to merge. gh is a script that logs its calls and stdin.
+// own, #8 ready to merge, and issue #9 with a stored test. gh is a script that logs its calls and stdin.
 func newTestModel(t *testing.T) (m *model, calls func() string) {
 	t.Helper()
 	bin := t.TempDir()
@@ -26,9 +29,15 @@ func newTestModel(t *testing.T) (m *model, calls func() string) {
 	script := `#!/bin/sh
 echo "$*" >> '` + log + `'
 case "$*" in
+  "pr list"*) echo '[]';;
   *headRefOid*) echo abc;;
   "pr diff"*) printf 'diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,2 +1,3 @@\n one\n+two\n three\n';;
   *--input*) cat >> '` + log + `'; echo '{"html_url": "https://github.com/x"}';;
+  "issue view"*) echo '{"title": "Notice", "state": "OPEN", "body": "- [ ] **AC-1** a / - [ ] **AC-2** b"}';;
+  "api graphql"*) echo '[]';;
+  "issue comment"*) cat >> '` + log + `'; echo https://github.com/c;;
+  "issue edit"*) cat >> '` + log + `';;
+  "project item-edit"*) [ -z "$NO_SCOPE" ] || { echo 'missing required scopes [project]' >&2; exit 1; };;
   *) echo 'unexpected call' >&2; exit 1;;
 esac
 `
@@ -66,10 +75,28 @@ esac
 		{PR: pr(7, "Waiting", "me"), MergeState: "BLOCKED", Checks: "PENDING"},
 		{PR: pr(8, "Done", "me"), MergeState: "CLEAN", Checks: "SUCCESS"},
 	})
-	m = newModel(t.Context(), App{PRs: prs, Mine: mine, Reviewer: reviewer})
+	dir := t.TempDir()
+	for _, args := range [][]string{{"init", "-q"}, {"remote", "add", "origin", "git@github.com:acme/shop.git"}} {
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	db.NewTable[uitest.Result](d, "uitests").Put("acme/shop#9", &uitest.Result{
+		Title: "Notice", Summary: "All good.", Started: now, Finished: now, HeadSHA: "abcdef123", Output: t.TempDir(),
+		Checks:  []uitest.Check{{AC: "AC-1", Check: "Saved", Result: "pass"}},
+		Comment: &uitest.IssueComment{Intro: "Tested.", ACs: []uitest.ACResult{{AC: "AC-1", Title: "a", Result: "pass"}}},
+	})
+	tester, err := uitest.New(t.Context(), uitest.Options{URL: "https://local.test", Dir: dir}, d, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	toTest := &totest.List{Me: "me", Tester: tester, Board: &totest.Board{Owner: "acme", Number: 12, Status: "Ready", Tested: "Deploy"}}
+	toTest.Seed([]github.Issue{{Repo: "acme/shop", Number: 9, Title: "Notice", Column: "Ready"}})
+	m = newModel(t.Context(), App{PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer})
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	run(m, m.loadList(false))
 	run(m, m.loadMine(false))
+	run(m, m.loadBoard(false))
 	return m, func() string { b, _ := os.ReadFile(log); return string(b) }
 }
 
@@ -85,7 +112,8 @@ func run(m *model, cmd tea.Cmd) {
 		for _, c := range msg {
 			run(m, c)
 		}
-	case listMsg, mineMsg, threadsMsg, reviewMsg, postedMsg, diffMsg, editedMsg:
+	case listMsg, mineMsg, threadsMsg, reviewMsg, postedMsg, diffMsg, editedMsg,
+		boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg:
 		_, next := m.Update(msg)
 		run(m, next)
 	}
@@ -184,7 +212,7 @@ func TestPostOne(t *testing.T) {
 	}
 }
 
-// The web app posted a comment after this one loaded the review.
+// Another window posted a comment after this one loaded the review.
 func TestPostedElsewhere(t *testing.T) {
 	m, calls := newTestModel(t)
 	press(m, "enter")
@@ -237,10 +265,71 @@ func TestSmallScreen(t *testing.T) {
 		shows(t, m)
 		press(m, "esc", "esc", "2", "enter")
 		shows(t, m)
+		press(m, "esc", "3", "enter", "p")
+		shows(t, m)
+		press(m, "esc")
 		press(m, "?", "G")
 		shows(t, m)
 		press(m, "esc", "esc", "1")
 	}
+}
+
+// Posting a test's comment waits for you, then ticks the ACs that your
+// version of it says passed, and moves the issue only if you want that.
+func TestIssueTest(t *testing.T) {
+	m, calls := newTestModel(t)
+	press(m, "3")
+	shows(t, m, "3 To test", "1 issue to test", "Notice", "all passed")
+	press(m, "enter")
+	shows(t, m, "What the test covers", "All good.", "✓ AC-1 Saved", "Comment for the issue", "| AC-1 a | ✅")
+	press(m, "p")
+	shows(t, m, "Post the comment on acme/shop#9", "[x] then move the issue to Deploy")
+	press(m, "n")
+	m.Update(editedMsg{key: "acme/shop#9", index: commentIndex, text: "| AC-1 a | ✅ |\n| AC-2 b | ❌ |"})
+	press(m, "p")
+	shows(t, m, "edited", "[ ] then move the issue to Deploy") // not all passed anymore
+	if strings.Contains(calls(), "issue comment") {
+		t.Fatalf("posted without a confirmation:\n%s", calls())
+	}
+	press(m, "y")
+	got := calls()
+	if strings.Count(got, "issue comment 9") != 1 || !strings.Contains(got, "| AC-2 b | ❌ |") || strings.Contains(got, "item-edit") {
+		t.Errorf("gh calls:\n%s", got)
+	}
+	shows(t, m, "✓ posted: https://github.com/c")
+	press(m, "p")
+	shows(t, m, "posted already")
+}
+
+// All passed: the issue moves on and leaves the list. A failed move says that
+// the comment is out.
+func TestIssueMoves(t *testing.T) {
+	m, calls := newTestModel(t)
+	press(m, "3", "enter", "p", "y")
+	want := "project item-edit 12 --owner acme --url https://github.com/acme/shop/issues/9 --field Status --value Deploy"
+	if got := calls(); !strings.Contains(got, want) || !strings.Contains(got, "issue edit 9") {
+		t.Errorf("gh calls:\n%s", got)
+	}
+	press(m, "esc")
+	shows(t, m, "No issues to test")
+
+	m, _ = newTestModel(t)
+	t.Setenv("NO_SCOPE", "1")
+	press(m, "3", "enter", "p", "y")
+	shows(t, m, "✓ posted", "the comment is posted, but the issue couldn't be moved", "gh auth refresh")
+}
+
+// Nothing starts before you confirm; what keeps a test from starting shows.
+func TestStartTest(t *testing.T) {
+	m, _ := newTestModel(t)
+	press(m, "3", "enter", "t")
+	shows(t, m, "Have Claude test acme/shop#9", "https://local.test")
+	press(m, "y")
+	shows(t, m, "the local stack doesn't answer")
+	press(m, "esc", "1", "enter", "u")
+	shows(t, m, "Not tested yet", "acme/shop#1")
+	press(m, "esc")
+	shows(t, m, "First finding")
 }
 
 // README.md lists the same shortcuts as the help screen.
@@ -258,5 +347,5 @@ func TestShortcutsInReadme(t *testing.T) {
 	}
 	m, _ := newTestModel(t)
 	press(m, "?")
-	shows(t, m, "Keyboard shortcuts", "switch between To review and My PRs")
+	shows(t, m, "Keyboard shortcuts", "switch between To review, My PRs and To test")
 }

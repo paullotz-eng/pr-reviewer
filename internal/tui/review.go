@@ -97,7 +97,7 @@ func (r *reviewModel) set(rev *review.Review) {
 		}
 	}
 	for i, c := range rev.Comments {
-		if c.PostedURL != "" { // maybe from the web app
+		if c.PostedURL != "" { // maybe from another window
 			delete(r.picked, i)
 			delete(r.bodies, i)
 		}
@@ -213,6 +213,8 @@ func (m *model) reviewKey(k tea.KeyPressMsg) tea.Cmd {
 		return openBrowser(r.pr.URL)
 	case "d":
 		return m.openDiff()
+	case "u":
+		return m.openPRTest(r.pr)
 	case "R":
 		switch {
 		case r.loading || r.posting:
@@ -256,8 +258,7 @@ func (r *reviewModel) move(by int) {
 	r.follow = true
 }
 
-// own reports whether it's your own PR: GitHub takes no verdict on it, and
-// the web app's My PRs is the place for it.
+// own reports whether it's your own PR: GitHub takes no verdict on it.
 func (m *model) own(r *reviewModel) bool {
 	if m.PRs.Me == "" || r.pr.Author != m.PRs.Me && (r.rev == nil || r.rev.Author != m.PRs.Me) {
 		return false
@@ -327,7 +328,7 @@ func (m *model) promptKey(k tea.KeyPressMsg) tea.Cmd {
 }
 
 // changed reports whether the stored review isn't the one shown, or one of
-// these comments was posted meanwhile: the web app works on the same reviews.
+// these comments was posted meanwhile, by another window of this app.
 // It then shows the current one.
 func (m *model) changed(r *reviewModel, comments ...int) bool {
 	now := m.Reviewer.Stored(r.pr.Key())
@@ -343,7 +344,7 @@ func (m *model) changed(r *reviewModel, comments ...int) bool {
 	}
 	r.set(now)
 	r.prompt = noPrompt
-	m.fail(errors.New("the review changed in the other app: nothing was posted, check it again"))
+	m.fail(errors.New("the review changed in another window: nothing was posted, check it again"))
 	return true
 }
 
@@ -353,7 +354,7 @@ func (m *model) reviewView() (head, body, keys string) {
 	r := m.open
 	head = bold.Render(oneLine(r.pr.Title))
 	head = spread(m.width, head, faint.Render(fmt.Sprintf("%s · @%s", r.pr.Key(), clean(r.pr.Author))))
-	keys = "j/k comment · space tick · e edit · p post · S submit · d diff · R re-run · ? all keys · esc back"
+	keys = "j/k comment · space tick · e edit · p post · S submit · d diff · u UI test · ? all keys · esc back"
 
 	switch {
 	case r.loading && r.rev == nil:

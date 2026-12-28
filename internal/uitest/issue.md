@@ -17,7 +17,7 @@ The team's UI testing references are listed in the prompt. Follow them, except w
 3. **Run.** For each check:
    - Use `browser_snapshot` to find elements and act.
    - Once the check's result is on screen, take a screenshot of what the issue changed with `browser_take_screenshot`: pass the changed element's `target` ref, or scroll it into view and take the viewport. Don't pass a `filename`. For a check with a before and after, take both. Every check that ran gets at least one.
-   - The developer checks every screenshot by hand afterwards, one at a time, and approves it or not. Frame each one so the value that decides the check is visible and readable in it: the field, the message, the row, not a whole empty page.
+   - The developer looks at every screenshot in the report afterwards. Frame each one so the value that decides the check is visible and readable in it: the field, the message, the row, not a whole empty page.
    - On the local stack, the first visit to a page compiles it and can take tens of seconds. Wait for an element you expect, not a fixed time.
    - Write down what the UI shows, word for word.
    - Where a check is about saved data, read it back through the app's own API from the page (`browser_evaluate`, as the references show) and write down the raw values. A save can write a new row with a new id, so look up the saved row again by its parent.
@@ -52,7 +52,7 @@ The developer scans this in a narrow pane: keep the visible fields short and put
 - `testSteps`: a click-through checklist a human can follow to repeat the test, one line per expected value, naming menus, tabs and buttons by their labels on screen.
 - `cleanup`: what you changed, and whether each change was restored and verified, or what is left behind and where.
 - `observations`: anything outside the issue's scope you noticed (console errors, broken layout, slow pages), one per line starting with "- ", or empty.
-- `comment`: the comment for the issue, in parts; the tool writes the markdown in the team's format (a heading with the date, the intro, a table of ACs, the server-side line, *Missing*, *Note*). The developer's verdicts on the screenshots can change an AC's row, so give every AC that has checks the same `AC-n.m` label as its checks.
+- `comment`: the comment for the issue, in parts; the tool writes the markdown in the team's format (a heading with the date, the intro, a table of ACs, the server-side line, *Missing*, *Note*). Give every AC that has checks the same `AC-n.m` label as its checks.
   - `intro`: "Tested at `<venue short id>` on `<short commit>`, which includes <the PRs in the checkout, as #n>." Then the setup, such as migrations still to run locally, or nothing.
   - `acs`: one row per AC, not per check, in the issue's order. `result` is `pass` only when all its checks pass. `value` is the value that decides it, and for `not_run` the reason.
   - `server`: the server-side checks, in one line, or empty.

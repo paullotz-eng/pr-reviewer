@@ -26,8 +26,8 @@ var shortcuts = []struct {
 		{"q, ctrl+c", "quit"},
 	}},
 	{"Lists", []shortcut{
-		{"tab, 1 / 2", "switch between To review and My PRs"},
-		{"enter, l, →", "open the PR"},
+		{"tab, 1 / 2 / 3", "switch between To review, My PRs and To test"},
+		{"enter, l, →", "open the PR or issue"},
 		{"r", "refresh from GitHub (also happens every minute)"},
 	}},
 	{"To review", []shortcut{
@@ -41,6 +41,7 @@ var shortcuts = []struct {
 		{"p", "post this comment now (asks first)"},
 		{"S", "submit the ticked comments as one review"},
 		{"d", "show the diff at this comment"},
+		{"u", "the UI test of this PR"},
 		{"x", "show or hide findings the challenger refuted"},
 		{"R", "run the review again (asks first)"},
 	}},
@@ -54,7 +55,16 @@ var shortcuts = []struct {
 	}},
 	{"One of my PRs", []shortcut{
 		{"v", "have Claude review it (nothing is posted)"},
+		{"u", "the UI test of this PR"},
 		{"r", "refresh"},
+	}},
+	{"A UI test", []shortcut{
+		{"t", "have Claude test it on the local stack (asks first)"},
+		{"x", "stop the test (asks first)"},
+		{"v, enter", "open the HTML report with the screenshots"},
+		{"e", "edit the comment for the issue in your $EDITOR"},
+		{"p", "post the comment: ticks the ACs, m moves the issue on (asks first)"},
+		{"r", "check the PRs and the checkout again"},
 	}},
 }
 

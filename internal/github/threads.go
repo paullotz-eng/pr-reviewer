@@ -114,24 +114,3 @@ func parseThreads(data []byte) ([]Thread, error) {
 	}
 	return threads, nil
 }
-
-// ReplyToThread posts a reply in a review thread and returns its URL.
-func ReplyToThread(ctx context.Context, threadID, body string) (string, error) {
-	var data struct {
-		AddPullRequestReviewThreadReply struct {
-			Comment struct{ URL string }
-		}
-	}
-	err := graphql(ctx, `mutation($id: ID!, $body: String!) {
-  addPullRequestReviewThreadReply(input: {pullRequestReviewThreadId: $id, body: $body}) { comment { url } }
-}`, map[string]any{"id": threadID, "body": sign(body)}, &data)
-	return data.AddPullRequestReviewThreadReply.Comment.URL, err
-}
-
-// ResolveThread marks a review thread as resolved.
-func ResolveThread(ctx context.Context, threadID string) error {
-	var data json.RawMessage
-	return graphql(ctx, `mutation($id: ID!) {
-  resolveReviewThread(input: {threadId: $id}) { thread { isResolved } }
-}`, map[string]any{"id": threadID}, &data)
-}

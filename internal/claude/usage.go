@@ -1,10 +1,7 @@
 package claude
 
 import (
-	"context"
 	"encoding/json"
-	"log"
-	"os"
 	"sync"
 	"time"
 
@@ -52,22 +49,6 @@ func (t *UsageTracker) Get() Usage {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.usage
-}
-
-// Probe makes one tiny claude call so plan usage is known before the first review.
-func (t *UsageTracker) Probe(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	c := &Client{Model: "haiku", Usage: t}
-	_, err := c.Run(ctx, Request{
-		System: "Reply with ok.",
-		Prompt: "ok",
-		Schema: `{"type":"object","required":["ok"],"properties":{"ok":{"type":"string"}}}`,
-		Dir:    os.TempDir(),
-	})
-	if err != nil {
-		log.Printf("usage probe: %v", err)
-	}
 }
 
 // record reads the rate_limit_event lines of claude's stream-json output.

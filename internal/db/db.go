@@ -1,5 +1,5 @@
 // Package db keeps the app's state in one SQLite file: a table per kind of
-// record (reviews, drafts, ...), one row per record, stored as JSON so the
+// record (reviews, uitests, ...), one row per record, stored as JSON so the
 // structs can change without schema migrations. Query it with json_extract:
 //
 //	sqlite3 pr-reviewer.db "select key, json_extract(data, '$.verdict') from reviews"
@@ -19,7 +19,7 @@ import (
 )
 
 // Tables are the kinds of records kept.
-var Tables = []string{"reviews", "drafts", "standups", "uitests", "usage"}
+var Tables = []string{"reviews", "uitests", "usage"}
 
 // DB is the app's SQLite database.
 type DB struct{ sql *sql.DB }
