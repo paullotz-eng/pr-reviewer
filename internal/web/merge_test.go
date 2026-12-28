@@ -7,15 +7,16 @@ import (
 	"time"
 
 	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/prlist"
 )
 
 func TestMergeRequirements(t *testing.T) {
 	s := newTestServer(t)
 	now := time.Now()
-	s.mine = []github.MyPR{
+	s.Mine.Seed([]github.MyPR{
 		{PR: github.PR{Repo: "acme/shop", Number: 1, Title: "One", Author: "me", UpdatedAt: now}},
 		{PR: github.PR{Repo: "acme/shop", Number: 2, Title: "Two", Author: "me", UpdatedAt: now}},
-	}
+	})
 	rule := github.Rule{Source: `ruleset "main"`, Approvals: 2, CodeOwners: true, ThreadsResolved: true}
 	statuses := map[int]github.MergeStatus{
 		1: {Base: "main", Decision: "REVIEW_REQUIRED", State: "BLOCKED", Rule: rule, Approvals: []string{"ann"}, Unresolved: 3,
@@ -27,7 +28,7 @@ func TestMergeRequirements(t *testing.T) {
 		2: {Base: "main", Decision: "APPROVED", Rule: rule, Approvals: []string{"ann", "cat"}},
 	}
 	loads := 0
-	loadMergeStatus = func(_ context.Context, _ string, n int) (github.MergeStatus, error) {
+	s.Mine.LoadMerge = func(_ context.Context, _ string, n int) (github.MergeStatus, error) {
 		loads++
 		return statuses[n], nil
 	}
@@ -61,7 +62,7 @@ func TestNeeds(t *testing.T) {
 		{github.MergeStatus{Rule: rule, Approvals: []string{"a", "b"}}, ""},
 	}
 	for _, c := range cases {
-		if got := strings.Join(needs(c.m), ", "); got != c.want {
+		if got := strings.Join(prlist.Needs(c.m), ", "); got != c.want {
 			t.Errorf("needs(%+v) = %q, want %q", c.m, got, c.want)
 		}
 	}
@@ -71,11 +72,11 @@ func TestNeeds(t *testing.T) {
 // code owners are only shown.
 func TestMergeWithoutRule(t *testing.T) {
 	m := github.MergeStatus{Base: "feature", Decision: "APPROVED", Owners: []github.OwnerGroup{{Owners: []string{"@o/x"}, Files: []string{"a"}}}}
-	if got := needs(m); len(got) != 0 || !m.ReviewsDone() {
+	if got := prlist.Needs(m); len(got) != 0 || !m.ReviewsDone() {
 		t.Errorf("approved, no rule: needs %v", got)
 	}
 	m.Decision = "REVIEW_REQUIRED"
-	if got := strings.Join(needs(m), ", "); got != "a review" || m.ReviewsDone() {
+	if got := strings.Join(prlist.Needs(m), ", "); got != "a review" || m.ReviewsDone() {
 		t.Errorf("review required, no rule: needs %q", got)
 	}
 }

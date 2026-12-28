@@ -8,6 +8,7 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -88,6 +89,24 @@ func (t *Table[T]) All() map[string]*T {
 		log.Printf("loading %s: %v", t.name, err)
 	}
 	return all
+}
+
+// Get returns a record, or nil if there is none that parses.
+func (t *Table[T]) Get(key string) *T {
+	var data string
+	err := t.db.sql.QueryRow(`SELECT data FROM `+t.name+` WHERE key = ?`, key).Scan(&data)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	v := new(T)
+	if err == nil {
+		err = json.Unmarshal([]byte(data), v)
+	}
+	if err != nil {
+		log.Printf("loading %s %s: %v", t.name, key, err)
+		return nil
+	}
+	return v
 }
 
 // Put stores a record, replacing the one with the same key.

@@ -1,4 +1,4 @@
-// Command pr-reviewer is a local web app: it lists open pull requests, has
+// Command pr-reviewer is a local web app, and a terminal one with "tui": it lists open pull requests, has
 // Claude review the one you pick, and posts the comments you choose to GitHub.
 package main
 
@@ -19,11 +19,15 @@ import (
 	"syscall"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+
 	"pr-reviewer/internal/claude"
 	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/review"
 	"pr-reviewer/internal/standup"
+	"pr-reviewer/internal/tui"
 	"pr-reviewer/internal/uitest"
 	"pr-reviewer/internal/watch"
 	"pr-reviewer/internal/web"
@@ -35,6 +39,11 @@ import (
 var avatarSVG []byte
 
 func main() {
+	// "pr-reviewer tui [flags]" runs in the terminal instead of the browser.
+	terminal := len(os.Args) > 1 && os.Args[1] == "tui"
+	if terminal {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+	}
 	s := parseSettings()
 	dataDir := filepath.Dir(s.store)
 	store, err := db.Open(s.store)
@@ -58,9 +67,23 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go review.CleanStaleCheckouts(os.TempDir(), 20*time.Minute)
-	go usage.Probe(ctx)
 
 	reviewer := review.NewReviewer(opts, store)
+	prs := &prlist.List{
+		Repo:     s.repo,
+		Org:      org,
+		Me:       me,
+		Limit:    s.limit,
+		Members:  members,
+		Reviewer: reviewer,
+	}
+	mine := &prlist.Mine{Repo: s.repo, Org: org, Me: me, Reviewer: reviewer}
+	if terminal {
+		runTUI(ctx, tui.App{PRs: prs, Mine: mine, Reviewer: reviewer, Usage: usage}, filepath.Join(dataDir, "tui.log"))
+		return
+	}
+
+	go usage.Probe(ctx)
 	drafter := review.NewDrafter(opts, store)
 	standups := standup.NewNotes(standup.Options{
 		Claude: &claude.Client{Model: s.standupModel, Usage: usage},
@@ -133,8 +156,8 @@ func main() {
 		Repo:     s.repo,
 		Org:      org,
 		Me:       me,
-		Limit:    s.limit,
-		Members:  members,
+		PRs:      prs,
+		Mine:     mine,
 		Usage:    usage,
 		Reviewer: reviewer,
 		Drafter:  drafter,
@@ -150,6 +173,25 @@ func main() {
 	reviewer.Wait(10 * time.Second)
 	drafter.Wait(10 * time.Second)
 	tester.Wait(10 * time.Second)
+}
+
+// runTUI runs the app in the terminal, with the log in a file: it would write
+// over the screen. It doesn't watch for new PRs, so running it next to the web
+// app doesn't review them twice.
+func runTUI(ctx context.Context, app tui.App, logPath string) {
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close()
+	log.SetOutput(f)
+	ctx, stop := context.WithCancel(ctx)
+	err = app.Run(ctx)
+	stop() // running reviews stop their claude process and remove their checkout
+	app.Reviewer.Wait(10 * time.Second)
+	if err != nil && !errors.Is(err, tea.ErrProgramKilled) {
+		fmt.Fprintln(os.Stderr, err)
+	}
 }
 
 // importJSON moves the JSON files the app kept before SQLite into the

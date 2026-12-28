@@ -17,62 +17,17 @@ import (
 // The My PRs view: your open PRs in the sidebar and, on a PR's page, its
 // unresolved review threads with a reply Claude drafts for each.
 
-// mineItem is one of your PRs as shown in the list.
-type mineItem struct {
-	github.MyPR
-	Status     string // self-review status, as in the review list
-	StatusKind string
-	Merge      *github.MergeStatus // nil = not loaded
-}
-
 func (s *Server) handleMine(w http.ResponseWriter, r *http.Request) {
 	s.renderPage(w, "mine", nil)
 }
 
 func (s *Server) handleMinePRs(w http.ResponseWriter, r *http.Request) {
-	prs, err := s.minePRs(r.Context(), r.URL.Query().Get("refresh") != "")
+	items, err := s.Mine.Load(r.Context(), r.URL.Query().Get("refresh") != "")
 	if err != nil {
 		render(w, "error", err.Error())
 		return
 	}
-	merges := s.mergeStatuses(r.Context(), prs)
-	items := make([]mineItem, len(prs))
-	for i, pr := range prs {
-		items[i] = mineItem{MyPR: pr}
-		items[i].Status, items[i].StatusKind = s.Reviewer.Status(pr.Key())
-		if m, ok := merges[pr.Key()]; ok {
-			items[i].Merge = &m
-		}
-	}
 	render(w, "mine-prs", map[string]any{"PRs": items, "Scope": or(s.Repo, s.Org)})
-}
-
-// minePRs returns your open PRs, from the cache unless refresh is set. If a
-// refresh fails, the cached list is kept.
-func (s *Server) minePRs(ctx context.Context, refresh bool) ([]github.MyPR, error) {
-	s.mu.Lock()
-	prs, cached := s.mine, s.mine != nil
-	s.mu.Unlock()
-	if cached && !refresh {
-		return slices.Clone(prs), nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	fresh, err := github.MyOpenPRs(ctx, s.Repo, s.Org, s.Me)
-	switch {
-	case err != nil && !cached:
-		return nil, err
-	case err != nil:
-		log.Printf("refreshing my PRs: %v", err)
-		return slices.Clone(prs), nil
-	}
-	if fresh == nil {
-		fresh = []github.MyPR{}
-	}
-	s.mu.Lock()
-	s.mine = fresh
-	s.mu.Unlock()
-	return slices.Clone(fresh), nil
 }
 
 // own reports whether a PR is yours. GitHub lets you only comment on your own

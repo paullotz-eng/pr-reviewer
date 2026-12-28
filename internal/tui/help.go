@@ -1,0 +1,90 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+)
+
+// The list of keyboard shortcuts, opened with ?. README.md has the same list;
+// a test compares them.
+
+type shortcut struct{ keys, does string }
+
+var shortcuts = []struct {
+	title string
+	keys  []shortcut
+}{
+	{"Everywhere", []shortcut{
+		{"?", "show this list"},
+		{"j / k, ↓ / ↑", "move or scroll down / up"},
+		{"ctrl+d / ctrl+u", "half a page down / up"},
+		{"g / G", "to the start / end"},
+		{"o", "open in the browser"},
+		{"esc, h, ←", "go back"},
+		{"q, ctrl+c", "quit"},
+	}},
+	{"Lists", []shortcut{
+		{"tab, 1 / 2", "switch between To review and My PRs"},
+		{"enter, l, →", "open the PR"},
+		{"r", "refresh from GitHub (also happens every minute)"},
+	}},
+	{"To review", []shortcut{
+		{"/", "filter as you type; enter searches GitHub, esc clears"},
+		{"t", "show all, my team's or approved PRs"},
+		{"s", "sort by last update or creation"},
+	}},
+	{"A review", []shortcut{
+		{"space", "tick or untick the comment"},
+		{"e", "edit the comment in your $EDITOR"},
+		{"p", "post this comment now (asks first)"},
+		{"S", "submit the ticked comments as one review"},
+		{"d", "show the diff at this comment"},
+		{"x", "show or hide findings the challenger refuted"},
+		{"R", "run the review again (asks first)"},
+	}},
+	{"Submitting a review", []shortcut{
+		{"c / a / x", "comment / approve / request changes"},
+		{"e", "edit the summary"},
+		{"enter", "submit"},
+	}},
+	{"The diff", []shortcut{
+		{"n / N", "next / previous file"},
+	}},
+	{"One of my PRs", []shortcut{
+		{"v", "have Claude review it (nothing is posted)"},
+		{"r", "refresh"},
+	}},
+}
+
+func (m *model) helpKey(k tea.KeyPressMsg) tea.Cmd {
+	switch k.String() {
+	case "?", "esc", "enter", "h", "left":
+		m.screen = m.before
+	default:
+		n := len(strings.Split(helpText(), "\n"))
+		m.helpTop = move(k.String(), m.helpTop, max(1, n-m.bodyHeight()+1), m.bodyHeight()/2)
+	}
+	return nil
+}
+
+func (m *model) helpView() (head, body, keys string) {
+	lines := strings.Split(helpText(), "\n")
+	m.helpTop = max(0, min(m.helpTop, len(lines)-m.bodyHeight()))
+	return bold.Render("Keyboard shortcuts"), strings.Join(lines[m.helpTop:], "\n"), "j/k scroll · esc back"
+}
+
+func helpText() string {
+	var b strings.Builder
+	for i, s := range shortcuts {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(bold.Render(s.title))
+		for _, k := range s.keys {
+			b.WriteString("\n  " + cyan.Render(fmt.Sprintf("%-16s", k.keys)) + "  " + k.does)
+		}
+	}
+	return b.String()
+}

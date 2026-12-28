@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/review"
 	"pr-reviewer/internal/standup"
 
@@ -26,14 +27,15 @@ func newTestServer(t *testing.T) *Server {
 	os.WriteFile(filepath.Join(dir, "reviews.json"), []byte(stored), 0o600)
 	d := db.MustOpen(filepath.Join(dir, "test.db"))
 	db.NewTable[review.Review](d, "reviews").Import(filepath.Join(dir, "reviews.json"), "")
-	// Never call GitHub from tests.
-	loadMergeStatus = func(context.Context, string, int) (github.MergeStatus, error) {
-		return github.MergeStatus{}, errors.New("no GitHub in tests")
-	}
-	t.Cleanup(func() { loadMergeStatus = github.PRMergeStatus })
+	reviewer := review.NewReviewer(review.Options{}, d)
 	return &Server{
-		Me:       "me",
-		Reviewer: review.NewReviewer(review.Options{}, d),
+		Me:  "me",
+		PRs: &prlist.List{Me: "me", Reviewer: reviewer},
+		// Never call GitHub from tests.
+		Mine: &prlist.Mine{Me: "me", Reviewer: reviewer, LoadMerge: func(context.Context, string, int) (github.MergeStatus, error) {
+			return github.MergeStatus{}, errors.New("no GitHub in tests")
+		}},
+		Reviewer: reviewer,
 		Drafter:  review.NewDrafter(review.Options{}, d),
 		Standups: standup.NewNotes(standup.Options{}, d),
 	}
@@ -67,11 +69,11 @@ func contains(t *testing.T, what, body string, wants ...string) {
 func TestMyPRs(t *testing.T) {
 	s := newTestServer(t)
 	now := time.Now()
-	s.mine = []github.MyPR{
+	s.Mine.Seed([]github.MyPR{
 		{PR: github.PR{Repo: "acme/shop", Number: 1, Title: "<script>alert(1)</script>", Author: "me", UpdatedAt: now},
 			ReviewDecision: "CHANGES_REQUESTED", Unresolved: 2},
 		{PR: github.PR{Repo: "acme/shop", Number: 2, Title: "Search", Author: "me", IsDraft: true, UpdatedAt: now}},
-	}
+	})
 
 	contains(t, "page", get(t, s, "GET", "/mine", nil), `href="/mine" aria-current="page"`, `hx-get="/mine/prs"`, "toggleTheme()")
 	contains(t, "list", get(t, s, "GET", "/mine/prs", nil),

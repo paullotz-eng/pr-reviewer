@@ -118,19 +118,11 @@ func (s *Server) renderReview(w http.ResponseWriter, pr prRef, rev *review.Revie
 
 // cachedPR finds a listed PR, for the review header.
 func (s *Server) cachedPR(ref prRef) github.PR {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, prs := range s.lists {
-		for _, pr := range prs {
-			if pr.Repo == ref.Repo && pr.Number == ref.Number {
-				return pr
-			}
-		}
+	if pr, ok := s.PRs.Find(ref.key()); ok {
+		return pr
 	}
-	for _, pr := range s.mine {
-		if pr.Repo == ref.Repo && pr.Number == ref.Number {
-			return pr.PR
-		}
+	if pr, ok := s.Mine.Find(ref.key()); ok {
+		return pr.PR
 	}
 	return github.PR{Repo: ref.Repo, Number: ref.Number, Title: ref.key(), URL: ref.githubURL()}
 }
@@ -212,7 +204,7 @@ func (s *Server) handleComment(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	url, err := github.PostComment(ctx, pr.Repo, pr.Number, rev.HeadSHA, c.GitHub())
+	url, err := s.Reviewer.PostComment(ctx, pr.Repo, pr.Number, i, c.Body)
 
 	card := s.newCommentView(pr, i, c, false)
 	if err != nil {
@@ -220,9 +212,7 @@ func (s *Server) handleComment(w http.ResponseWriter, r *http.Request) {
 		card.Error = err.Error()
 		card.Picked = slices.Contains(r.PostForm["pick"], strconv.Itoa(i))
 	} else {
-		log.Printf("posted comment on %s: %s", pr.key(), url)
-		s.Reviewer.MarkPosted(pr.key(), map[int]string{i: c.Body}, url)
-		card.PostedURL = or(url, pr.githubURL())
+		card.PostedURL = url
 	}
 	render(w, "comment", card)
 }
@@ -244,10 +234,6 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 	r.ParseForm()
 
 	event, body := r.PostForm.Get("event"), r.PostForm.Get("body")
-	if !slices.Contains([]string{"COMMENT", "APPROVE", "REQUEST_CHANGES"}, event) {
-		fail(fmt.Sprintf("invalid event %q", event))
-		return
-	}
 	rev := s.Reviewer.Stored(pr.key())
 	if rev == nil {
 		fail("unknown review, re-run it")
@@ -258,7 +244,6 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var comments []github.Comment
 	bodies := map[int]string{} // by comment index
 	for _, picked := range r.PostForm["pick"] {
 		i, err := strconv.Atoi(picked)
@@ -266,28 +251,18 @@ func (s *Server) handleSubmit(w http.ResponseWriter, r *http.Request) {
 			fail("unknown comment " + picked)
 			return
 		}
-		c := rev.Comments[i]
+		bodies[i] = rev.Comments[i].Body
 		if edited, ok := r.PostForm["body-"+picked]; ok {
-			c.Body = edited[0]
+			bodies[i] = edited[0]
 		}
-		comments = append(comments, c.GitHub())
-		bodies[i] = c.Body
 	}
-	if event == "REQUEST_CHANGES" && strings.TrimSpace(body) == "" && len(comments) == 0 {
-		fail("Requesting changes needs a summary or at least one comment.")
-		return
-	}
-
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	url, err := github.SubmitReview(ctx, pr.Repo, pr.Number, rev.HeadSHA, event, body, comments)
-	if err != nil {
+	if _, err := s.Reviewer.Submit(ctx, pr.Repo, pr.Number, event, body, bodies); err != nil {
 		log.Print(err)
-		fail("failed: " + err.Error())
+		fail(err.Error())
 		return
 	}
-	log.Printf("submitted %s review on %s with %d comments: %s", event, pr.key(), len(comments), url)
-	s.Reviewer.MarkPosted(pr.key(), bodies, url)
 
 	sha, _ := github.HeadSHA(ctx, pr.Repo, pr.Number)
 	rev = s.Reviewer.Stored(pr.key())

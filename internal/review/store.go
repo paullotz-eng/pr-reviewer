@@ -1,41 +1,26 @@
 package review
 
 import (
-	"slices"
 	"sync"
 
 	"pr-reviewer/internal/db"
 )
 
-// store keeps the latest review per PR, in memory and in the database.
+// store keeps the latest review per PR. It reads the database every time: the
+// web app and the terminal UI may run side by side, and each has to see what
+// the other reviewed and posted.
 type store struct {
-	mu      sync.Mutex
-	table   *db.Table[Review]
-	reviews map[string]*Review // by github.Key
+	mu    sync.Mutex // one read-change-write at a time
+	table *db.Table[Review]
 }
 
-func loadStore(d *db.DB) *store {
-	t := db.NewTable[Review](d, "reviews")
-	return &store{table: t, reviews: t.All()}
-}
+func loadStore(d *db.DB) *store { return &store{table: db.NewTable[Review](d, "reviews")} }
 
-// get returns a copy, so callers can read it without holding the lock.
-func (s *store) get(key string) *Review {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r := s.reviews[key]
-	if r == nil {
-		return nil
-	}
-	c := *r
-	c.Comments = slices.Clone(r.Comments)
-	return &c
-}
+func (s *store) get(key string) *Review { return s.table.Get(key) }
 
 func (s *store) put(key string, r *Review) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reviews[key] = r
 	s.table.Put(key, r)
 }
 
@@ -44,7 +29,7 @@ func (s *store) put(key string, r *Review) {
 func (s *store) markPosted(key string, bodies map[int]string, url string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r := s.reviews[key]
+	r := s.table.Get(key)
 	if r == nil {
 		return
 	}

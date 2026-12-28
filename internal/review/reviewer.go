@@ -38,7 +38,7 @@ func (r *Reviewer) Review(ctx context.Context, repo string, n int) (*Review, err
 		took := time.Since(start).Round(time.Second)
 		log.Printf("reviewed %s in %s (%s): %d comments", key, took, rev.Context, len(rev.Comments))
 		r.store.put(key, rev)
-		return r.store.get(key), nil
+		return rev, nil
 	})
 }
 

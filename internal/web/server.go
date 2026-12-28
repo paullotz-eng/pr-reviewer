@@ -22,6 +22,7 @@ import (
 
 	"pr-reviewer/internal/claude"
 	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/review"
 	"pr-reviewer/internal/standup"
 	"pr-reviewer/internal/uitest"
@@ -43,11 +44,11 @@ var (
 
 // Server is the web app.
 type Server struct {
-	Repo     string // list PRs from this repo only ("" = where your review is requested)
-	Org      string // the team's org, for searches
-	Me       string // your GitHub login
-	Limit    int    // how many PRs to list
-	Members  map[string]bool
+	Repo     string       // your PRs from this repo only
+	Org      string       // the team's org, for searches
+	Me       string       // your GitHub login
+	PRs      *prlist.List // to review
+	Mine     *prlist.Mine // your own
 	Usage    *claude.UsageTracker
 	Reviewer *review.Reviewer
 	Drafter  *review.Drafter // drafts answers to review threads on your PRs
@@ -57,12 +58,9 @@ type Server struct {
 	Favicon  []byte          // SVG
 	Ctx      context.Context // the app's lifetime: Claude jobs run on it, not on the request (nil = never cancelled)
 
-	mu       sync.Mutex
-	lists    map[string][]github.PR // PR lists by GitHub search query ("" = the default list)
-	mine     []github.MyPR          // your open PRs (nil = not loaded yet)
-	approved []github.Approval      // open PRs you approved (nil = not loaded yet)
-	merges   map[string]mergeEntry  // merge status of your PRs, by PR key
-	issues   []github.Issue         // the issues ready to test (nil = not loaded yet)
+	mu     sync.Mutex
+	mine   []github.MyPR  // your open PRs (nil = not loaded yet)
+	issues []github.Issue // the issues ready to test (nil = not loaded yet)
 }
 
 // job returns a context for a Claude job (review, draft, standup note). It
@@ -191,9 +189,9 @@ var templateFuncs = template.FuncMap{
 	"openState":         func(pr github.MyPR) string { return standup.OpenState(pr, time.Now()) },
 	"plural":            plural,
 	"join":              strings.Join,
-	"needs":             needs,
+	"needs":             prlist.Needs,
 	"repoName":          func(repo string) string { _, name, _ := strings.Cut(repo, "/"); return name },
-	"ownerName":         ownerName,
+	"ownerName":         prlist.OwnerName,
 	"ownerGroupsByNeed": ownerGroupsByNeed,
 	"mergeState":        mergeState,
 	"approvalsText":     approvalsText,

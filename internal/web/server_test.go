@@ -9,6 +9,7 @@ import (
 
 	"pr-reviewer/internal/claude"
 	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/review"
 
 	"pr-reviewer/internal/db"
@@ -68,7 +69,7 @@ func TestTemplates(t *testing.T) {
 		Comments: []review.Comment{c, edited, posted},
 		Rejected: []review.Comment{{Body: "old style", Severity: "low", Challenge: "refuted: guarded"}},
 	}
-	listed := listItem{
+	listed := prlist.Item{
 		PR:     github.PR{Repo: "acme/shop", Number: 1, Title: "<script>", Author: "ann", CreatedAt: now, UpdatedAt: now},
 		Status: "1 blocking", StatusKind: "blocking",
 	}
@@ -80,10 +81,10 @@ func TestTemplates(t *testing.T) {
 		"index": func(w http.ResponseWriter) { s.handleIndex(w, httptest.NewRequest("GET", "/", nil)) },
 		"usage": func(w http.ResponseWriter) { render(w, "usage", newUsageView(usage, now)) },
 		"prs": func(w http.ResponseWriter) {
-			render(w, "prs", map[string]any{"PRs": []listItem{listed}, "Total": 3, "Sort": "updated", "Open": ""})
+			render(w, "prs", map[string]any{"PRs": []prlist.Item{listed}, "Total": 3, "Sort": "updated", "Open": ""})
 		},
 		"empty list": func(w http.ResponseWriter) {
-			render(w, "prs", map[string]any{"PRs": []listItem{}, "Total": 0, "Sort": "updated", "Open": ""})
+			render(w, "prs", map[string]any{"PRs": []prlist.Item{}, "Total": 0, "Sort": "updated", "Open": ""})
 		},
 		"pr": func(w http.ResponseWriter) {
 			render(w, "pr", map[string]any{"PR": listed, "Base": pr.path(), "Force": true})

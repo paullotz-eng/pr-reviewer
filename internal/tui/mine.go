@@ -1,0 +1,271 @@
+package tui
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/prlist"
+)
+
+// My PRs: your open PRs with whether each can merge, those that can first.
+// Opening one shows what it still needs and its unresolved threads.
+
+type mineModel struct {
+	items   []prlist.MineItem
+	loading bool
+	err     error
+	cursor  string // key of the selected PR, so a refresh keeps it
+	top     int
+
+	threads        []github.Thread // of the PR shown
+	threadsLoading bool
+	threadsErr     error
+	scroll         int
+}
+
+func (l *mineModel) index() int {
+	return max(0, slices.IndexFunc(l.items, func(p prlist.MineItem) bool { return p.Key() == l.cursor }))
+}
+
+func (m *model) gotMine(msg mineMsg) {
+	l := &m.mine
+	l.loading, l.err = false, msg.err
+	if msg.err != nil {
+		return
+	}
+	order := func(p prlist.MineItem) int {
+		switch {
+		case p.Ready.OK:
+			return 0
+		case p.IsDraft:
+			return 2
+		}
+		return 1
+	}
+	slices.SortStableFunc(msg.items, func(a, b prlist.MineItem) int { return cmp.Compare(order(a), order(b)) })
+	l.items = msg.items
+}
+
+func (m *model) mineKey(k tea.KeyPressMsg) tea.Cmd {
+	l := &m.mine
+	if k.String() == "r" {
+		l.loading = true
+		return m.loadMine(true)
+	}
+	if len(l.items) == 0 {
+		return nil
+	}
+	pr := l.items[l.index()]
+	l.cursor = pr.Key()
+	switch k.String() {
+	case "o":
+		return openBrowser(pr.URL)
+	case "enter", "l", "right":
+		m.screen = minePRScreen
+		l.scroll, l.threads, l.threadsErr, l.threadsLoading = 0, nil, nil, true
+		return m.loadThreads(pr.PR)
+	}
+	l.cursor = l.items[move(k.String(), l.index(), len(l.items), m.mineRows()/2)].Key()
+	return nil
+}
+
+// mineRows is how many PRs fit, at three lines each, below the count.
+func (m *model) mineRows() int { return max(1, (m.bodyHeight()-1)/3) }
+
+func (m *model) mineView() (head, body, keys string) {
+	l := &m.mine
+	head = spread(m.width, m.menu(), faint.Render(m.usage()))
+	line := faint.Render(plural(len(l.items), "open pull request"))
+	if l.loading {
+		line += " " + m.spinner()
+	}
+	lines := []string{line}
+	switch {
+	case l.err != nil:
+		lines = append(lines, red.Render(wrap(clean(l.err.Error()), m.width)))
+	case len(l.items) == 0 && l.loading:
+		lines = append(lines, faint.Render("Loading…"))
+	case len(l.items) == 0:
+		lines = append(lines, faint.Render("You have no open pull requests."))
+	default:
+		sel, rows := l.index(), m.mineRows()
+		l.top = scrollTo(l.top, sel, rows, len(l.items))
+		for i := l.top; i < min(l.top+rows, len(l.items)); i++ {
+			lines = append(lines, m.mineItem(l.items[i], i == sel))
+		}
+	}
+	return head, strings.Join(lines, "\n"), "enter what it needs · r refresh · o browser · tab to review · ? all keys · q quit"
+}
+
+func (m *model) mineItem(pr prlist.MineItem, selected bool) string {
+	bar, title := "  ", oneLine(pr.Title)
+	if selected {
+		bar, title = blue.Render("▌ "), bold.Render(title)
+	}
+	_, repo, _ := strings.Cut(pr.Repo, "/")
+	meta := []string{faint.Render(fmt.Sprintf("%s #%d", clean(repo), pr.Number)), faint.Render(ago(pr.UpdatedAt))}
+	if pr.Unresolved > 0 && (pr.Merge == nil || !pr.Merge.ThreadsBlock()) { // else it's in what's missing
+		meta = append(meta, plural(pr.Unresolved, "open thread"))
+	}
+	if s := m.reviewStatus(pr.Key(), pr.Status, pr.StatusKind); s != "" {
+		meta = append(meta, s)
+	}
+	return bar + title + "\n" + bar + ready(pr.Ready) + "\n" + bar + strings.Join(meta, faint.Render(" · "))
+}
+
+func ready(r prlist.Readiness) string {
+	style := statusStyle(r.Kind)
+	if r.OK {
+		style = style.Bold(true)
+	}
+	return style.Render(clean(r.Text))
+}
+
+func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
+	l := &m.mine
+	if len(l.items) == 0 || l.items[l.index()].Key() != l.cursor { // merged meanwhile
+		m.screen = mineScreen
+		return nil
+	}
+	pr := l.items[l.index()]
+	half := max(1, m.bodyHeight()/2)
+	switch k.String() {
+	case "esc", "h", "left":
+		m.screen = mineScreen
+	case "j", "down":
+		l.scroll++
+	case "k", "up":
+		l.scroll--
+	case "ctrl+d", "pgdown", "space":
+		l.scroll += half
+	case "ctrl+u", "pgup":
+		l.scroll -= half
+	case "g", "home":
+		l.scroll = 0
+	case "G", "end":
+		l.scroll = len(m.minePRLines(pr))
+	case "r":
+		l.loading, l.threadsLoading = true, true
+		return tea.Batch(m.loadMine(true), m.loadThreads(pr.PR))
+	case "v":
+		m.home = minePRScreen
+		return m.openPR(pr.PR)
+	case "o":
+		return openBrowser(pr.URL)
+	}
+	return nil
+}
+
+func (m *model) minePRView() (head, body, keys string) {
+	l := &m.mine
+	keys = "j/k scroll · v self-review · r refresh · o browser · ? all keys · esc back"
+	// Merged meanwhile: don't show another PR in its place.
+	if len(l.items) == 0 || l.items[l.index()].Key() != l.cursor {
+		return bold.Render("My PRs"), faint.Render("This PR isn't open anymore."), "esc back"
+	}
+	pr := l.items[l.index()]
+	head = spread(m.width, bold.Render(oneLine(pr.Title)), faint.Render(pr.Key()))
+	lines := m.minePRLines(pr)
+	h := m.bodyHeight()
+	l.scroll = max(0, min(l.scroll, len(lines)-h))
+	return head, strings.Join(lines[l.scroll:min(l.scroll+h, len(lines))], "\n"), keys
+}
+
+func (m *model) minePRLines(pr prlist.MineItem) []string {
+	l, width := &m.mine, min(m.width, 110)
+	var lines []string
+	add := func(s string) { lines = append(lines, strings.Split(s, "\n")...) }
+	check := func(done bool, text string) {
+		mark := yellow.Render("○ ")
+		if done {
+			mark = green.Render("✓ ")
+		}
+		add(mark + strings.ReplaceAll(wrap(clean(text), width-2), "\n", "\n  "))
+	}
+
+	state := ready(pr.Ready)
+	if l.loading {
+		state += " " + m.spinner()
+	}
+	add(state)
+	add("")
+	switch pr.Checks {
+	case "SUCCESS":
+		check(true, "checks passed")
+	case "PENDING", "EXPECTED":
+		check(false, "checks are running")
+	case "FAILURE", "ERROR":
+		check(false, "checks are failing")
+	}
+	switch pr.MergeState {
+	case "DIRTY":
+		check(false, "has merge conflicts")
+	case "BEHIND":
+		check(false, "is behind its base branch")
+	}
+	if s := pr.Merge; s == nil {
+		add(faint.Render("What it needs review-wise couldn't be loaded: r tries again."))
+	} else {
+		approvals := plural(len(s.Approvals), "approval")
+		if s.Rule.Approvals > 0 {
+			approvals = fmt.Sprintf("%d of %d approvals", len(s.Approvals), s.Rule.Approvals)
+		}
+		if len(s.Approvals) > 0 {
+			approvals += ": @" + strings.Join(s.Approvals, ", @")
+		}
+		check(s.MissingApprovals() == 0 && (s.Rule.Source != "" || s.Decision != "REVIEW_REQUIRED"), approvals)
+		for _, who := range s.Changes {
+			check(false, "@"+who+" requested changes")
+		}
+		if s.Rule.CodeOwners {
+			for _, g := range s.Owners {
+				var owners []string
+				for _, o := range g.Owners {
+					owners = append(owners, prlist.OwnerName(o))
+				}
+				text := fmt.Sprintf("%s · %s", plural(len(g.Files), "file"), g.Pattern)
+				if g.ApprovedBy != "" {
+					check(true, "code owner @"+g.ApprovedBy+" approved: "+text)
+				} else {
+					check(false, "needs one of "+strings.Join(owners, " / ")+": "+text)
+				}
+			}
+		}
+		if s.Rule.ThreadsResolved {
+			check(s.Unresolved == 0, plural(s.Unresolved, "unresolved thread"))
+		}
+		if len(s.Requested) > 0 {
+			add(faint.Render(wrap("Also asked, not required: "+clean(strings.Join(s.Requested, ", ")), width)))
+		}
+	}
+
+	add("")
+	switch {
+	case l.threadsLoading:
+		add(m.spinner() + faint.Render(" Loading the review threads…"))
+	case l.threadsErr != nil:
+		add(red.Render(wrap(clean(l.threadsErr.Error()), width)))
+	case len(l.threads) == 0:
+		add(faint.Render("No unresolved review threads."))
+	default:
+		add(bold.Render(plural(len(l.threads), "unresolved thread")))
+	}
+	for _, t := range l.threads {
+		add("")
+		where := fmt.Sprintf("%s:%d", clean(t.Path), t.Line)
+		if t.Outdated {
+			where += " (outdated)"
+		}
+		add(cyan.Render(wrap(where, width)))
+		for _, c := range t.Comments {
+			add(faint.Render("  @" + clean(c.Author) + " · " + ago(c.CreatedAt)))
+			add(indent(prose(c.Body, width-2), "  "))
+		}
+	}
+	return lines
+}

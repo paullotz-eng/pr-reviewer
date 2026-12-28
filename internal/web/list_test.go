@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/prlist"
 )
 
 func TestListFilter(t *testing.T) {
@@ -16,13 +17,13 @@ func TestListFilter(t *testing.T) {
 	pr := func(repo string, n int, title, author string, created, updated int) github.PR {
 		return github.PR{Repo: repo, Number: n, Title: title, Author: author, CreatedAt: days(created), UpdatedAt: days(updated)}
 	}
-	prs := []listItem{
+	prs := []prlist.Item{
 		{PR: pr("acme/shop", 1, "Fix cart", "ann", 40, 1), Team: true},
 		{PR: pr("acme/shop", 2, "Add search", "bob", 3, 2)},
 		{PR: pr("acme/api", 3, "Bump deps", "cy", 10, 10)},
 	}
 	numbers := func(f listFilter) (out []int) {
-		for _, pr := range f.apply(prs, now) {
+		for _, pr := range f.Apply(prs, now) {
 			out = append(out, pr.Number)
 		}
 		return out
@@ -48,18 +49,17 @@ func TestListFilter(t *testing.T) {
 		}
 	}
 	if prs[0].Number != 1 || prs[1].Number != 2 {
-		t.Error("apply reordered its input")
+		t.Error("Apply reordered its input")
 	}
 }
 
 // Your own PRs are in My PRs, so To review leaves them out.
 func TestListLeavesOutYourPRs(t *testing.T) {
 	s := newTestServer(t)
-	s.approved = []github.Approval{}
-	s.lists = map[string][]github.PR{"": {
+	s.PRs.Seed(map[string][]github.PR{"": {
 		{Repo: "acme/shop", Number: 1, Title: "Mine", Author: "me"},
 		{Repo: "acme/shop", Number: 2, Title: "Theirs", Author: "ann"},
-	}}
+	}}, []github.Approval{})
 	body := get(t, s, "GET", "/prs", nil)
 	contains(t, "list", body, "Theirs", "1 pull request")
 	if strings.Contains(body, "Mine") {
@@ -72,8 +72,8 @@ func TestListApproved(t *testing.T) {
 	cart := github.PR{Repo: "acme/shop", Number: 1, Title: "Fix cart", Author: "ann"}
 	search := github.PR{Repo: "acme/shop", Number: 2, Title: "Add search", Author: "bob"}
 	deps := github.PR{Repo: "acme/api", Number: 3, Title: "Bump deps", Author: "cy"}
-	s.lists = map[string][]github.PR{"": {cart, search}, "zzz": {cart, search}}
-	s.approved = []github.Approval{{PR: cart}, {PR: deps, Dismissed: true}}
+	s.PRs.Seed(map[string][]github.PR{"": {cart, search}, "zzz": {cart, search}},
+		[]github.Approval{{PR: cart}, {PR: deps, Dismissed: true}})
 
 	body := get(t, s, "GET", "/prs", nil)
 	contains(t, "all", body, "Fix cart", "Add search", ">✓ approved</span>", "2 pull requests")

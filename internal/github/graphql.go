@@ -40,6 +40,8 @@ type MyPR struct {
 	Unresolved     int       // review threads not resolved yet
 	MyReview       string    // your latest review's state (APPROVED, COMMENTED, ...), "" = none
 	MyReviewAt     time.Time
+	MergeState     string // GitHub's mergeStateStatus: CLEAN, BLOCKED, DIRTY, BEHIND, UNSTABLE, UNKNOWN, ...
+	Checks         string // the last commit's checks: SUCCESS, PENDING, FAILURE, ... or "" without any
 }
 
 const myPRsQuery = `query($q: String!, $me: String!, $n: Int!) {
@@ -48,7 +50,8 @@ const myPRsQuery = `query($q: String!, $me: String!, $n: Int!) {
       number title url isDraft state createdAt updatedAt mergedAt headRefName
       repository { nameWithOwner }
       author { login }
-      reviewDecision
+      reviewDecision mergeStateStatus
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
       reviewRequests { totalCount }
       reviewThreads(first: 100) { totalCount nodes { isResolved } }
       myReviews: reviews(last: 1, author: $me) { nodes { state submittedAt } }
@@ -71,18 +74,24 @@ func parseMyPRs(data []byte) ([]MyPR, error) {
 	var res struct {
 		Search struct {
 			Nodes []struct {
-				Number         int
-				Title          string
-				URL            string
-				IsDraft        bool
-				State          string
-				CreatedAt      time.Time
-				UpdatedAt      time.Time
-				MergedAt       *time.Time
-				HeadRefName    string
-				Repository     struct{ NameWithOwner string }
-				Author         struct{ Login string }
-				ReviewDecision string
+				Number           int
+				Title            string
+				URL              string
+				IsDraft          bool
+				State            string
+				CreatedAt        time.Time
+				UpdatedAt        time.Time
+				MergedAt         *time.Time
+				HeadRefName      string
+				Repository       struct{ NameWithOwner string }
+				Author           struct{ Login string }
+				ReviewDecision   string
+				MergeStateStatus string
+				Commits          struct {
+					Nodes []struct {
+						Commit struct{ StatusCheckRollup *struct{ State string } }
+					}
+				}
 				ReviewRequests struct{ TotalCount int }
 				ReviewThreads  struct {
 					TotalCount int
@@ -121,6 +130,10 @@ func parseMyPRs(data []byte) ([]MyPR, error) {
 			ReviewDecision: n.ReviewDecision,
 			ReviewRequests: n.ReviewRequests.TotalCount,
 			Threads:        n.ReviewThreads.TotalCount,
+			MergeState:     n.MergeStateStatus,
+		}
+		if c := n.Commits.Nodes; len(c) > 0 && c[0].Commit.StatusCheckRollup != nil {
+			pr.Checks = c[0].Commit.StatusCheckRollup.State
 		}
 		if n.MergedAt != nil {
 			pr.MergedAt = *n.MergedAt

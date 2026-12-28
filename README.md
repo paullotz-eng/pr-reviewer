@@ -8,8 +8,9 @@ one or submit them together as a GitHub review with a verdict. Two more views
 cover your own work: **My PRs** (self-review, and answering review threads) and
 **Standup** (a note of what you did since the previous working day).
 
-Requires `gh` (authenticated) and `claude` on your PATH. The one Go dependency is
-[modernc.org/sqlite](https://modernc.org/sqlite) (pure Go, so no cgo). The
+Requires `gh` (authenticated) and `claude` on your PATH. The Go dependencies are
+[modernc.org/sqlite](https://modernc.org/sqlite) (pure Go, so no cgo) and, for the
+terminal UI, [Bubble Tea](https://charm.land/bubbletea). The web
 frontend is Go templates in `internal/web/`, swapped in by [htmx](https://htmx.org)
 (vendored and embedded in the binary).
 
@@ -18,8 +19,84 @@ go build -o pr-reviewer . && ./pr-reviewer             # PRs where your review i
 ./pr-reviewer -repo acme/shop                          # newest open PRs in one repo
 ./pr-reviewer -model opus -limit 50 -addr 127.0.0.1:7777 -no-open
 ./pr-reviewer -team acme/web-team                       # tag and auto-review a team's PRs
+./pr-reviewer tui                                       # in the terminal, see below
 ./pr-reviewer -h                                        # all flags
 ```
+
+### In the terminal
+
+`./pr-reviewer tui` (plus any flags) is the same app in your terminal, with the
+same config file: **To review** (the list, Claude's review, editing and posting
+its comments, the diff) and **My PRs** (which can merge, what the others still
+need, their open threads). Standup, answering threads and UI tests are only in
+the web app.
+
+Both can run at the same time: they share the stored reviews, so what one posts
+shows as posted in the other. The terminal app doesn't watch for new PRs
+(`-watch`, Slack) or make the startup call that reads your plan usage; it logs to
+`tui.log` next to the database. Comments open in `$VISUAL` or `$EDITOR`. Press
+`?` for the shortcuts:
+
+**Everywhere**
+
+| Key | What it does |
+|---|---|
+| `?` | show this list |
+| `j / k, ↓ / ↑` | move or scroll down / up |
+| `ctrl+d / ctrl+u` | half a page down / up |
+| `g / G` | to the start / end |
+| `o` | open in the browser |
+| `esc, h, ←` | go back |
+| `q, ctrl+c` | quit |
+
+**Lists**
+
+| Key | What it does |
+|---|---|
+| `tab, 1 / 2` | switch between To review and My PRs |
+| `enter, l, →` | open the PR |
+| `r` | refresh from GitHub (also happens every minute) |
+
+**To review**
+
+| Key | What it does |
+|---|---|
+| `/` | filter as you type; enter searches GitHub, esc clears |
+| `t` | show all, my team's or approved PRs |
+| `s` | sort by last update or creation |
+
+**A review**
+
+| Key | What it does |
+|---|---|
+| `space` | tick or untick the comment |
+| `e` | edit the comment in your $EDITOR |
+| `p` | post this comment now (asks first) |
+| `S` | submit the ticked comments as one review |
+| `d` | show the diff at this comment |
+| `x` | show or hide findings the challenger refuted |
+| `R` | run the review again (asks first) |
+
+**Submitting a review**
+
+| Key | What it does |
+|---|---|
+| `c / a / x` | comment / approve / request changes |
+| `e` | edit the summary |
+| `enter` | submit |
+
+**The diff**
+
+| Key | What it does |
+|---|---|
+| `n / N` | next / previous file |
+
+**One of my PRs**
+
+| Key | What it does |
+|---|---|
+| `v` | have Claude review it (nothing is posted) |
+| `r` | refresh |
 
 ### Config file
 
@@ -158,7 +235,9 @@ tested-status = Ready for deployment
   `internal/review/address.md`.
 
 - **Merge requirements:** each of your PRs says what it still needs before it
-  can merge (`needs …` in the list, details on its page): approvals
+  can merge (`needs …` in the list, details on its page), or `✓ ready to merge`
+  once GitHub would merge it: no conflicts, required checks passed and every
+  rule met. What it needs review-wise: approvals
   against the number the base branch's rule asks for, change requests, and
   unresolved threads if the rule requires them resolved. For code owners, the
   PR's files are grouped by the CODEOWNERS line that owns them (from the base
@@ -229,9 +308,12 @@ internal/standup/      the standup note: working-day range, grouping your
 internal/watch/        auto-reviewing new team PRs and PRs linked in Slack
 internal/uitest/       testing a PR, or an issue with its PRs, in a browser on
                        your local stack
+internal/prlist/       the PRs to review and your own, their filters, and whether
+                       yours can merge
+internal/tui/          the terminal UI
 internal/web/          the web UI: handlers, templates/, static/ (CSS, JS, htmx)
 ```
 
 `github`, `db` and `claude` (which uses `db`) don't depend on the rest; `review`, `uitest` and
-`standup` build on them, and `watch` and `web` build on `review`; `web` also
-uses `uitest` and `standup`.
+`standup` build on them, and `watch` and `prlist` build on `review`. `web` and `tui`
+use `prlist` and `review`; `web` also uses `uitest` and `standup`.
