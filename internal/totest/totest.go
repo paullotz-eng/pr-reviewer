@@ -18,7 +18,7 @@ import (
 	"pr-reviewer/internal/uitest"
 )
 
-// Board is a column of a GitHub project board, like eversport's project 165,
+// Board is a column of a GitHub project board, like acme's project 12,
 // Status "Ready for testing".
 type Board struct {
 	Owner  string
@@ -28,7 +28,7 @@ type Board struct {
 	Tested string // column to move an issue to when its test is posted, "" = don't
 }
 
-// ParseBoard reads "owner/number", like "eversport/165".
+// ParseBoard reads "owner/number", like "acme/12".
 func ParseBoard(s, status string) (*Board, error) {
 	owner, num, ok := strings.Cut(s, "/")
 	n, err := strconv.Atoi(num)

@@ -7,7 +7,8 @@ Terminal app with three views:
 - **To review:** list open PRs, open one, Claude reviews it, edit the suggested
   [Conventional Comments](https://conventionalcomments.org), then post them one by
   one or submit them together as a GitHub review with a verdict.
-- **My PRs:** which of your PRs can merge, and what the others still need.
+- **My PRs:** which of your PRs can merge, what the others still need, and have
+  Claude resolve their merge conflicts.
 - **To test:** have Claude test an issue in a browser on your local stack, read
   the HTML report, and post the result on the issue.
 
@@ -22,6 +23,8 @@ pr-reviewer -team acme/web-team                 # also a team's PRs, tagged
 pr-reviewer -model opus -limit 50
 pr-reviewer -h                                  # all flags
 ```
+
+![The list of pull requests to review](docs/to-review.svg)
 
 ## Keyboard shortcuts
 
@@ -127,6 +130,8 @@ tested-status = Ready for deployment
 
 ## To review
 
+![A review with its comments, about to be submitted](docs/review.svg)
+
 - **Search:** typing filters the list (title, author, repo, number). Enter runs a
   GitHub search within `-repo`, or the team's org. Qualifiers like `author:x` work.
 - **Team:** authors in `-team` are shown in blue; `t` cycles between all PRs, your
@@ -185,6 +190,8 @@ tested-status = Ready for deployment
 
 ## My PRs
 
+![Your open pull requests and what each still needs](docs/my-prs.svg)
+
 - **The list:** your open PRs within `-repo`, or else the team's org, those that
   can merge first. Opening one shows its checklist and its unresolved review
   threads. `v` has Claude review it like a teammate would; nothing is posted on
@@ -197,6 +204,9 @@ tested-status = Ready for deployment
   and commits pushed to the PR meanwhile are never overwritten. The merge isn't
   compiled or tested locally: the PR's checks do that. Conflicts in binary files
   are left to you.
+
+  ![Resolved merge conflicts, waiting to be pushed](docs/conflicts.svg)
+
 - **Merge requirements:** each of your PRs says what it still needs before it
   can merge (`needs …` in the list, the full checklist on its page), or `✓ ready to merge`
   once GitHub would merge it: no conflicts, required checks passed and every
@@ -212,6 +222,12 @@ tested-status = Ready for deployment
   stacked on a feature branch, say), GitHub's review decision is used.
 
 ## To test
+
+![The UI test of an issue](docs/ui-test.svg)
+
+The HTML report of that test:
+
+![The HTML report with a screenshot of each check](docs/report.png)
 
 - **Issues:** with `test-board = acme/12` and `test-status = Ready for testing`,
   the view lists the open issues in that Status column of the
@@ -269,6 +285,9 @@ tested-status = Ready for deployment
   `internal/review/`, and `prompt.md`
   (PRs) and `issue.md` (issues) in `internal/uitest/`. They are embedded at build
   time.
+- **Screenshots:** the ones here show made-up data. After changing a screen, draw
+  them again with `SCREENSHOTS=$PWD/docs go test ./internal/tui -run
+  TestScreenshots`.
 
 ## Code layout
 
