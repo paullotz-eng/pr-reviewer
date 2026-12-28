@@ -13,17 +13,20 @@ import (
 )
 
 // Reviewer runs reviews, one at a time per PR, and keeps their results on disk.
-// It also resolves merge conflicts, see conflicts.go.
+// It also prepares changes to your own PRs, see conflicts.go and fix.go.
 type Reviewer struct {
-	opts   Options
-	store  *store
-	runs   *runner[*Review]
-	merges *runner[*Merge]
+	opts     Options
+	store    *store
+	runs     *runner[*Review]
+	merges   *runner[*Merge]
+	fixes    *runner[*Fix]
+	feedback *db.Table[Feedback]
 }
 
 // NewReviewer returns a reviewer that keeps reviews in d.
 func NewReviewer(opts Options, d *db.DB) *Reviewer {
-	return &Reviewer{opts: opts, store: loadStore(d), runs: newRunner[*Review](), merges: newRunner[*Merge]()}
+	return &Reviewer{opts: opts, store: loadStore(d), runs: newRunner[*Review](), merges: newRunner[*Merge](),
+		fixes: newRunner[*Fix](), feedback: db.NewTable[Feedback](d, "feedback")}
 }
 
 // Review runs a review of a PR (or waits for the one already running) and
@@ -33,7 +36,7 @@ func (r *Reviewer) Review(ctx context.Context, repo string, n int) (*Review, err
 	return r.runs.do(key, func() (*Review, error) {
 		log.Printf("reviewing %s ...", key)
 		start := time.Now()
-		rev, err := Run(ctx, r.opts, repo, n)
+		rev, err := Run(ctx, r.options(), repo, n)
 		if err != nil {
 			return nil, err
 		}
@@ -72,10 +75,11 @@ func (r *Reviewer) Status(key string) (text, kind string) {
 	return status(r.Stored(key), r.Running(key))
 }
 
-// Wait blocks until no review or merge is running, or the timeout passes.
+// Wait blocks until no review, merge or fix is running, or the timeout passes.
 func (r *Reviewer) Wait(timeout time.Duration) {
 	r.runs.wait(timeout)
 	r.merges.wait(timeout)
+	r.fixes.wait(timeout)
 }
 
 func status(rev *Review, running bool) (text, kind string) {

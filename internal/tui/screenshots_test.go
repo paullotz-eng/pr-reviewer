@@ -15,7 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/agent"
 	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
@@ -120,7 +120,7 @@ func demoModel(t *testing.T) *model {
 	reviews.Put("acme/shop#412", rev)
 	reviews.Put("acme/shop#407", &review.Review{Verdict: "approve"})
 	reviews.Put("acme/api#96", &review.Review{Verdict: "comment", Comments: []review.Comment{{PostedURL: "x"}}})
-	db.NewTable[claude.Usage](d, "usage").Put(claude.UsageKey, &claude.Usage{Windows: map[string]claude.UsageWindow{
+	db.NewTable[agent.Usage](d, "usage").Put(agent.UsageKey, &agent.Usage{Windows: map[string]agent.UsageWindow{
 		"five_hour": {Utilization: .28, ResetsAt: now.Add(time.Hour).Unix()}, "seven_day": {Utilization: .41, ResetsAt: now.Add(time.Hour).Unix()}}})
 
 	reviewer := review.NewReviewer(review.Options{}, d)
@@ -161,7 +161,7 @@ func demoModel(t *testing.T) *model {
 	toTest := &totest.List{Me: "sam", Tester: tester, Board: &totest.Board{Owner: "acme", Number: 12, Status: "Ready for testing", Tested: "Ready for deployment"}}
 	toTest.Seed([]github.Issue{{Repo: "acme/shop", Number: 388, Title: "Customers can have an order gift-wrapped", Column: "Ready for testing"}})
 
-	m := newModel(t.Context(), App{PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: claude.LoadUsage(d)})
+	m := newModel(t.Context(), App{Agent: "Claude", PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: agent.LoadUsage(d)})
 	run(m, m.loadList(false))
 	run(m, m.loadMine(false))
 	run(m, m.loadBoard(false))

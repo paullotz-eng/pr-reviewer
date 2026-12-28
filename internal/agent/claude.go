@@ -1,6 +1,4 @@
-// Package claude runs headless calls to the claude CLI and keeps track of
-// the plan usage it reports.
-package claude
+package agent
 
 import (
 	"bytes"
@@ -13,29 +11,18 @@ import (
 	"time"
 )
 
-// Client runs claude calls.
-type Client struct {
+// Claude runs the claude CLI.
+type Claude struct {
 	Model string        // "" = the claude CLI default
 	Usage *UsageTracker // records the plan usage claude reports (nil = off)
 }
 
-// Request is one claude call.
-type Request struct {
-	System string // system prompt
-	Prompt string
-	Schema string // JSON schema of the answer
-
-	Dir       string // working directory
-	ReadFiles bool   // let Claude read the files in Dir; otherwise it sees only the prompt
-
-	AddDirs    []string // more directories Claude may read (with ReadFiles)
-	MCPConfig  string   // JSON config of MCP servers to start ("" = none)
-	AllowTools []string // more tools Claude may use, e.g. "mcp__playwright" for all of a server's tools
-}
+// Name is how the agent is called on screen.
+func (c *Claude) Name() string { return "Claude" }
 
 // Run makes a headless claude call and returns its structured output, which
 // matches req.Schema.
-func (c *Client) Run(ctx context.Context, req Request) (json.RawMessage, error) {
+func (c *Claude) Run(ctx context.Context, req Request) (json.RawMessage, error) {
 	// stream-json (needs --verbose) also carries rate_limit_event lines with plan usage.
 	args := []string{
 		"-p",
@@ -105,12 +92,4 @@ func lastResult(lines [][]byte) (result, bool) {
 		}
 	}
 	return result{}, false
-}
-
-// truncate shortens s to at most n bytes, marking the cut with "…".
-func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + "…"
-	}
-	return s
 }

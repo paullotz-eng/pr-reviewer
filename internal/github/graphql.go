@@ -34,6 +34,18 @@ type MyPR struct {
 	Unresolved     int    // review threads not resolved yet
 	MergeState     string // GitHub's mergeStateStatus: CLEAN, BLOCKED, DIRTY, BEHIND, UNSTABLE, UNKNOWN, ...
 	Checks         string // the last commit's checks: SUCCESS, PENDING, FAILURE, ... or "" without any
+
+	ID       string // GraphQL node ID
+	HeadSHA  string
+	HasQueue bool // its base branch has a merge queue
+	InQueue  bool
+	Position int  // in the queue, from 1
+	AutoJoin bool // joins the queue by itself once it can merge
+}
+
+// CanMerge reports whether GitHub would take the PR now.
+func (pr MyPR) CanMerge() bool {
+	return !pr.IsDraft && (pr.MergeState == "CLEAN" || pr.MergeState == "HAS_HOOKS" || pr.MergeState == "UNSTABLE")
 }
 
 const myPRsQuery = `query($q: String!, $n: Int!) {
@@ -43,6 +55,7 @@ const myPRsQuery = `query($q: String!, $n: Int!) {
       repository { nameWithOwner }
       author { login }
       reviewDecision mergeStateStatus
+      id headRefOid isMergeQueueEnabled isInMergeQueue mergeQueueEntry { position } autoMergeRequest { enabledAt }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
       reviewThreads(first: 100) { nodes { isResolved } }
     } }
@@ -64,17 +77,22 @@ func parseMyPRs(data []byte) ([]MyPR, error) {
 	var res struct {
 		Search struct {
 			Nodes []struct {
-				Number           int
-				Title            string
-				URL              string
-				IsDraft          bool
-				CreatedAt        time.Time
-				UpdatedAt        time.Time
-				Repository       struct{ NameWithOwner string }
-				Author           struct{ Login string }
-				ReviewDecision   string
-				MergeStateStatus string
-				Commits          struct {
+				Number              int
+				Title               string
+				URL                 string
+				IsDraft             bool
+				CreatedAt           time.Time
+				UpdatedAt           time.Time
+				Repository          struct{ NameWithOwner string }
+				Author              struct{ Login string }
+				ReviewDecision      string
+				MergeStateStatus    string
+				ID, HeadRefOid      string
+				IsMergeQueueEnabled bool
+				IsInMergeQueue      bool
+				MergeQueueEntry     *struct{ Position int }
+				AutoMergeRequest    *struct{ EnabledAt time.Time }
+				Commits             struct {
 					Nodes []struct {
 						Commit struct{ StatusCheckRollup *struct{ State string } }
 					}
@@ -106,6 +124,11 @@ func parseMyPRs(data []byte) ([]MyPR, error) {
 			},
 			ReviewDecision: n.ReviewDecision,
 			MergeState:     n.MergeStateStatus,
+			ID:             n.ID, HeadSHA: n.HeadRefOid,
+			HasQueue: n.IsMergeQueueEnabled, InQueue: n.IsInMergeQueue, AutoJoin: n.AutoMergeRequest != nil,
+		}
+		if n.MergeQueueEntry != nil {
+			pr.Position = n.MergeQueueEntry.Position
 		}
 		if c := n.Commits.Nodes; len(c) > 0 && c[0].Commit.StatusCheckRollup != nil {
 			pr.Checks = c[0].Commit.StatusCheckRollup.State

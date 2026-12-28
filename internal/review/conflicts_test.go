@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/agent"
 	"pr-reviewer/internal/db"
 )
 
@@ -53,7 +53,7 @@ echo '{"title": "Feat", "baseRefName": "main", "headRefName": "feat"}'`), 0o755)
 	clonesMu.Unlock()
 	d := db.MustOpen(filepath.Join(tmp, "t.db"))
 	t.Cleanup(func() { d.Close() })
-	return NewReviewer(Options{Claude: &claude.Client{}, ClonesRoot: filepath.Dir(clone)}, d), origin, clone, sh
+	return NewReviewer(Options{Agent: &agent.Claude{}, ClonesRoot: filepath.Dir(clone)}, d), origin, clone, sh
 }
 
 const goodReply = `{"summary": "Both.", "conflicts": [

@@ -33,6 +33,7 @@ func (r *Reviewer) PostComment(ctx context.Context, repo string, n, i int, body 
 		url = github.URL(repo, n)
 	}
 	log.Printf("posted comment on %s: %s", key, url)
+	r.learn(key, rev, map[int]string{i: body}, false)
 	r.MarkPosted(key, map[int]string{i: body}, url)
 	return url, nil
 }
@@ -66,6 +67,7 @@ func (r *Reviewer) Submit(ctx context.Context, repo string, n int, event, summar
 		return "", fmt.Errorf("failed: %w", err)
 	}
 	log.Printf("submitted %s review on %s with %d comments: %s", event, key, len(comments), url)
+	r.learn(key, rev, bodies, true)
 	r.MarkPosted(key, bodies, url)
 	return url, nil
 }

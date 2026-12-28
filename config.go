@@ -17,6 +17,8 @@ type settings struct {
 	repo            string
 	limit           int
 	model           string
+	agent           string
+	agentCommand    string
 	team            string
 	clones          string
 	conventions     string
@@ -34,6 +36,9 @@ type settings struct {
 	testedStatus    string
 	slackChannels   string
 	slackTokenFile  string
+	circleTokenFile string
+	learn           bool
+	notify          bool
 }
 
 func parseSettings() settings {
@@ -46,7 +51,11 @@ func parseSettings() settings {
 	flag.IntVar(&s.limit, "limit", 30,
 		"number of PRs to list")
 	flag.StringVar(&s.model, "model", "",
-		"claude model to review with (default: claude CLI default)")
+		"model the agent uses (default: the agent's own default)")
+	flag.StringVar(&s.agent, "agent", "claude",
+		"the coding agent that does the work: claude, pi or codex")
+	flag.StringVar(&s.agentCommand, "agent-command", "",
+		"use this shell command as the agent instead: it gets the prompt on stdin and prints the answer. Give it read-only tools")
 	flag.StringVar(&s.team, "team", "",
 		"org/team-slug whose PRs get a team tag and are reviewed automatically")
 	flag.StringVar(&s.clones, "clones", filepath.Join(home, "Code"),
@@ -62,7 +71,7 @@ func parseSettings() settings {
 	flag.DurationVar(&s.watch, "watch", 0,
 		"how often to check for new PRs by -team members and review them automatically, like 10m (0 = off)")
 	flag.StringVar(&s.uiTestURL, "ui-test-url", "",
-		"URL of your local stack; with -ui-test-dir, Claude can test issues and PRs there with Playwright")
+		"URL of your local stack; with -ui-test-dir, the agent can test issues and PRs there with Playwright")
 	flag.StringVar(&s.uiTestDir, "ui-test-dir", "",
 		"checkout the local stack runs from; only PRs of its repo can be tested, once checked out there")
 	flag.StringVar(&s.uiTestNotes, "ui-test-notes", "",
@@ -82,6 +91,13 @@ func parseSettings() settings {
 		"comma-separated Slack channel IDs (like C0123ABCD) to watch for PR links; linked PRs are reviewed automatically")
 	flag.StringVar(&s.slackTokenFile, "slack-token-file", filepath.Join(filepath.Dir(configPath()), "slack-token"),
 		"file with the Slack token for -slack-channels; $SLACK_TOKEN wins. Keep it out of the config file")
+
+	flag.StringVar(&s.circleTokenFile, "circleci-token-file", filepath.Join(filepath.Dir(configPath()), "circleci-token"),
+		"file with a CircleCI API token, to read why checks failed; $CIRCLE_TOKEN wins, and the circleci CLI's token works too")
+	flag.BoolVar(&s.learn, "learn", true,
+		"let reviews learn from the findings you leave out or reword")
+	flag.BoolVar(&s.notify, "notify", true,
+		"show a desktop notification when one of your PRs can merge, gets a review or fails its checks")
 
 	if err := loadConfig(flag.CommandLine, configPath()); err != nil {
 		log.Fatal(err)

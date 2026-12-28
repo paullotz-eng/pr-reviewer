@@ -14,12 +14,12 @@ import (
 	"time"
 )
 
-// workspace is the directory Claude runs in: a checkout of the PR head when
+// workspace is the directory the agent runs in: a checkout of the PR head when
 // there is a local clone of the repo, so it can read the codebase, or else an
 // empty temp dir, where it sees only the diff.
 type workspace struct {
 	dir   string
-	tools bool   // Claude may read the files in dir
+	tools bool   // the agent may read the files in dir
 	scope string // what the reviewer can see, for the user
 	close func() // removes the checkout again
 }
@@ -76,14 +76,22 @@ func remoteMatches(url, repo string) bool {
 // git runs git in dir with hooks disabled, so checkouts don't trigger husky & co.
 // Paths mean exactly that file: "[id]" in one is no pattern.
 func git(ctx context.Context, dir string, args ...string) error {
-	return runGit(ctx, dir, nil, args...)
+	return runGit(ctx, dir, gitIO{}, args...)
 }
 
-func runGit(ctx context.Context, dir string, stdout io.Writer, args ...string) error {
+// gitIO is what a git command gets besides its arguments.
+type gitIO struct {
+	env    []string
+	stdin  io.Reader
+	stdout io.Writer
+}
+
+func runGit(ctx context.Context, dir string, with gitIO, args ...string) error {
 	common := []string{"-C", dir, "--literal-pathspecs", "-c", "core.hooksPath=/dev/null"}
 	cmd := exec.CommandContext(ctx, "git", append(common, args...)...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0") // a prompt would hang behind the UI
-	cmd.Stdout = stdout
+	cmd.Env = append(cmd.Env, with.env...)
+	cmd.Stdin, cmd.Stdout = with.stdin, with.stdout
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

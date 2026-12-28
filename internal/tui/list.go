@@ -239,7 +239,7 @@ func (m *model) reviewStatus(key, text, kind string) string {
 		return ""
 	}
 	if kind != "posted" {
-		text = "Claude: " + text
+		text = m.Agent + ": " + text
 	}
 	return statusStyle(kind).Render(text)
 }

@@ -7,12 +7,14 @@ Terminal app with three views:
 - **To review:** list open PRs, open one, Claude reviews it, edit the suggested
   [Conventional Comments](https://conventionalcomments.org), then post them one by
   one or submit them together as a GitHub review with a verdict.
-- **My PRs:** which of your PRs can merge, what the others still need, and have
-  Claude resolve their merge conflicts.
+- **My PRs:** which of your PRs can merge and what the others still need. Claude
+  prepares answers to review threads, fixes for failed checks and resolved merge
+  conflicts; you look at them and send them. Then add the PR to the merge queue.
 - **To test:** have Claude test an issue in a browser on your local stack, read
   the HTML report, and post the result on the issue.
 
-Requires `gh` (authenticated) and `claude` on your PATH. Written in Go, with
+Requires `gh` (authenticated) and `claude` on your PATH, or [another
+agent](#other-agents). Written in Go, with
 [Bubble Tea](https://charm.land/bubbletea) and
 [modernc.org/sqlite](https://modernc.org/sqlite) (pure Go, so no cgo).
 
@@ -69,7 +71,8 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 | `d` | show the diff at this comment |
 | `u` | the UI test of this PR |
 | `x` | show or hide findings the challenger refuted |
-| `R` | run the review again (asks first) |
+| `n` | after new commits: check your earlier findings, review only what is new |
+| `R` | review everything again (asks first) |
 
 **Submitting a review**
 
@@ -89,17 +92,32 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 
 | Key | What it does |
 |---|---|
-| `c` | have Claude resolve its merge conflicts |
+| `m` | add it to the merge queue, or take it out (asks first) |
+| `a` | have the agent prepare answers and changes for its review threads |
+| `f` | have the agent look into its failed checks |
+| `c` | merge its base branch; the agent resolves the conflicts |
 | `y / d / n` | then: push the merge / see the changes / drop it |
-| `v` | have Claude review it (nothing is posted) |
+| `v` | have the agent review it (nothing is posted) |
 | `u` | the UI test of this PR |
 | `r` | refresh |
+
+**What the agent prepared for my PR**
+
+| Key | What it does |
+|---|---|
+| `space` | tick or untick a thread: its reply and its changes |
+| `e` | edit the reply in your $EDITOR |
+| `d` | see the ticked changes as one commit |
+| `s` | resolve the threads too, or not |
+| `p` | send: push the changes, post the replies, or run flaky checks again (asks first) |
+| `R` | have the agent start over |
 
 **A UI test**
 
 | Key | What it does |
 |---|---|
-| `t` | have Claude test it on the local stack (asks first) |
+| `b` | check out the code to test (asks first) |
+| `t` | have the agent test it on the local stack (asks first) |
 | `x` | stop the test (asks first) |
 | `v, enter` | open the HTML report with the screenshots |
 | `e` | edit the comment for the issue in your $EDITOR |
@@ -128,6 +146,23 @@ in-test-status = In Test
 tested-status = Ready for deployment
 ```
 
+## Other agents
+
+This README says Claude, the default. Any coding agent can do the work:
+
+| Config | Uses | UI tests |
+|---|---|---|
+| `agent = claude` | the [claude CLI](https://claude.com/claude-code) | yes |
+| `agent = pi` | [pi](https://pi.dev), so any model it knows, with `model = provider/id` | yes |
+| `agent = codex` | [codex](https://github.com/openai/codex), in its read-only sandbox | no |
+| `agent-command = …` | any shell command: it runs in the checkout, gets the prompt on stdin and prints the answer | no |
+
+All of them only read: the app itself makes every change. For your own command
+that is up to you, so give it read-only tools. Agents without a way to ask for
+JSON get the schema in the prompt, and a second try if the answer doesn't match.
+The instructions were written for Claude; other models may review differently.
+The plan usage in the header is only known for Claude.
+
 ## To review
 
 ![A review with its comments, about to be submitted](docs/review.svg)
@@ -143,7 +178,9 @@ tested-status = Ready for deployment
   your approval still counts but the PR changed since.
 - **Review:** opening a PR shows its stored review, or has Claude write one. It
   starts with a short overview of what the PR changes and why, for you only. A
-  warning shows when commits were pushed after it; `R` runs it again.
+  warning shows when commits were pushed after it: `n` checks which of the
+  earlier findings are settled and reviews only what is new, `R` reviews
+  everything again.
 - **Frontend conventions:** with `-conventions <path>`, if a PR touches
   `.tsx`/`.jsx`/`use-*.ts`, that file from the PR's base branch is added to the
   review (falls back to `-conventions-file`). Only important violations are
@@ -169,6 +206,11 @@ tested-status = Ready for deployment
   on its own, and each submitted review once (on the review body, not on every
   inline comment in it). It is added when posting, so it doesn't appear in the
   editor.
+- **Learning:** the app remembers which findings you leave out when you submit a
+  review and how you reword the ones you post. The next reviews see the latest 30
+  of each, to raise less of what you drop and to sound more like you; never for
+  bugs, security or data loss. `learn = false` turns it off, and `sqlite3
+  pr-reviewer.db "delete from feedback"` forgets it all.
 - **Watch mode:** with `watch = 10m`, the app checks that often, while it is open,
   for open, non-draft PRs by `-team` members (not you) in `-repo`, or else the
   team's org. New ones are reviewed in the background, one at a time, with a
@@ -196,7 +238,7 @@ tested-status = Ready for deployment
   can merge first. Opening one shows its checklist and its unresolved review
   threads. `v` has Claude review it like a teammate would; nothing is posted on
   your own PRs.
-- **Merge conflicts:** `c` on a PR with conflicts merges its base branch into it,
+- **Merge conflicts, or behind its base:** `c` merges the base branch into the PR,
   in a temporary checkout of your local clone (`-clones`), so your own checkout
   isn't touched. Claude decides each conflict and can only read; the app applies
   that and commits the merge. You see what was kept and why, and what Claude
@@ -207,6 +249,24 @@ tested-status = Ready for deployment
 
   ![Resolved merge conflicts, waiting to be pushed](docs/conflicts.svg)
 
+- **Review threads:** `a` has Claude check each unresolved thread against the code
+  and prepare a reply, and the change if the reviewer is right. Untick what you
+  don't want (its change goes too), edit the replies, look at the commit with `d`,
+  then `p` pushes it, posts the replies and, with `s`, resolves the threads.
+  Threads where you had the last word start unticked. If a thread got a new comment
+  meanwhile, nothing is sent.
+- **Failed checks:** `f` has Claude read the logs and say whether the PR causes the
+  failure, the base branch does, or it's flaky. `p` then pushes the fix or runs
+  the failed jobs again. It reads GitHub Actions and CircleCI logs. CircleCI needs a
+  [personal API token](https://app.circleci.com/settings/user/tokens) in
+  `~/.config/pr-reviewer/circleci-token` or `$CIRCLE_TOKEN`.
+- **Merge queue:** `m` adds the PR to its base branch's merge queue, or has it join
+  by itself as soon as it can merge; `m` again takes it out. The app never
+  merges directly: without a merge queue it refuses.
+- **Notifications:** while the app is open, a desktop notification tells you when a
+  PR of yours can merge, leaves the merge queue, fails its checks, or gets a
+  review or a new thread, and when a UI test or a proposal is ready.
+  `notify = false` turns them off.
 - **Merge requirements:** each of your PRs says what it still needs before it
   can merge (`needs …` in the list, the full checklist on its page), or `✓ ready to merge`
   once GitHub would merge it: no conflicts, required checks passed and every
@@ -251,6 +311,9 @@ The HTML report of that test:
   when every AC passes and nothing is missing, and `m` changes it. Claude can't run commands here, so migrations a PR ships aren't run for
   it: it names them when a check fails on them. The instructions are in
   `internal/uitest/issue.md`.
+- **Getting the code there:** `b` checks out what to test in `-ui-test-dir`: a PR's
+  branch, or for an issue the latest default branch. With uncommitted changes
+  there, it does nothing.
 - **PRs:** with `-ui-test-url` and `-ui-test-dir`, PRs of the repo in
   `-ui-test-dir` can be tested: `u` on a PR, then `t`. Check the PR out there
   first (`gh pr checkout N`) and let the stack rebuild: the app refuses to start
@@ -281,8 +344,7 @@ The HTML report of that test:
 - **Stopping:** quitting stops running reviews and tests cleanly, ending their
   `claude` process and removing their checkout. Checkouts left behind by a hard
   kill are removed at the next start, once they are 20 minutes old.
-- **Instructions for Claude:** `prompt.md` and `conflicts.md` in
-  `internal/review/`, and `prompt.md`
+- **Instructions for the agent:** the `.md` files in `internal/review/`, and `prompt.md`
   (PRs) and `issue.md` (issues) in `internal/uitest/`. They are embedded at build
   time.
 - **Screenshots:** the ones here show made-up data. After changing a screen, draw
@@ -295,10 +357,13 @@ The HTML report of that test:
 main.go, config.go     flags, config file and wiring
 internal/github/       everything that talks to GitHub, through the gh CLI
 internal/db/           the SQLite database: a table of JSON records per kind
-internal/claude/       running the claude CLI, and the plan usage it reports
+internal/agent/        running the agent: claude, pi, codex or a command, and the
+                       plan usage claude reports
+internal/circleci/     logs of failed CircleCI jobs, and running them again
 internal/review/       reviewing a PR: prompts, challenger, comment format,
                        checkout of the PR head, stored reviews, posting; and
-                       resolving merge conflicts
+                       changes to your own PRs: merge conflicts, review threads
+                       and failed checks
 internal/watch/        auto-reviewing new team PRs and PRs linked in Slack
 internal/uitest/       testing a PR, or an issue with its PRs, in a browser on
                        your local stack, and the HTML report
@@ -309,6 +374,6 @@ internal/totest/       the issues to test on the board, and posting a test's
 internal/tui/          the terminal UI
 ```
 
-`github`, `db` and `claude` (which uses `db`) don't depend on the rest; `review`
+`github`, `circleci`, `db` and `agent` (which uses `db`) don't depend on the rest; `review`
 and `uitest` build on them, `watch` and `prlist` on `review`, `totest` on
 `uitest`, and `tui` on all of these except `watch`.

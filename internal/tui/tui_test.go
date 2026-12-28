@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,9 +33,10 @@ case "$*" in
   "pr list"*) echo '[]';;
   *headRefOid*) echo abc;;
   "pr diff"*) printf 'diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1,2 +1,3 @@\n one\n+two\n three\n';;
+  "api graphql"*) cat >> '` + log + `'; echo '{"data": {}}';;
   *--input*) cat >> '` + log + `'; echo '{"html_url": "https://github.com/x"}';;
   "issue view"*) echo '{"title": "Notice", "state": "OPEN", "body": "- [ ] **AC-1** a / - [ ] **AC-2** b"}';;
-  "api graphql"*) echo '[]';;
+  "run rerun"*|"pr checkout"*) ;;
   "issue comment"*) cat >> '` + log + `'; echo https://github.com/c;;
   "issue edit"*) cat >> '` + log + `';;
   "project item-edit"*) [ -z "$NO_SCOPE" ] || { echo 'missing required scopes [project]' >&2; exit 1; };;
@@ -92,7 +94,7 @@ esac
 	}
 	toTest := &totest.List{Me: "me", Tester: tester, Board: &totest.Board{Owner: "acme", Number: 12, Status: "Ready", Tested: "Deploy"}}
 	toTest.Seed([]github.Issue{{Repo: "acme/shop", Number: 9, Title: "Notice", Column: "Ready"}})
-	m = newModel(t.Context(), App{PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer})
+	m = newModel(t.Context(), App{Agent: "Claude", PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer})
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	run(m, m.loadList(false))
 	run(m, m.loadMine(false))
@@ -113,7 +115,7 @@ func run(m *model, cmd tea.Cmd) {
 			run(m, c)
 		}
 	case listMsg, mineMsg, threadsMsg, reviewMsg, postedMsg, diffMsg, editedMsg,
-		boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg, mergedMsg, pushedMsg:
+		boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg, mergedMsg, pushedMsg, fixedMsg, sentMsg, queuedMsg, checkedOutMsg:
 		_, next := m.Update(msg)
 		run(m, next)
 	}
@@ -335,8 +337,7 @@ func TestStartTest(t *testing.T) {
 // Resolved conflicts wait for you: y pushes them, n drops them.
 func TestConflicts(t *testing.T) {
 	m, _ := newTestModel(t)
-	press(m, "2", "j", "enter", "c")
-	shows(t, m, "has no merge conflicts")
+	press(m, "2", "j", "enter")
 	m.mine.items[1].MergeState = "DIRTY"
 	press(m, "c") // there is no clone here
 	shows(t, m, "c resolve conflicts", "c tries again")
@@ -346,7 +347,7 @@ func TestConflicts(t *testing.T) {
 		{File: "a.go", Why: "kept both", Sure: true}, {File: "b.go", Why: "guessed the limit"}}}
 	press(m, "esc")
 	m.Update(mergedMsg{key: key, res: res})
-	shows(t, m, "are resolved: open it in My PRs", "conflicts resolved, not pushed yet")
+	shows(t, m, "open it in My PRs to push", "merged with its base branch, not pushed yet")
 	press(m, "enter")
 	shows(t, m, "Both renamed it.", "✓ a.go", "? b.go", "check this: guessed the limit", "has 2 commits that the PR doesn't", "Push it to feat?")
 	press(m, "q")
@@ -361,6 +362,126 @@ func TestConflicts(t *testing.T) {
 	m.Update(mergedMsg{key: key, res: res})
 	m.Update(pushedMsg{key: key})
 	shows(t, m, "✓ pushed to feat")
+}
+
+// m asks first, never merges directly, and joins later if the PR can't merge.
+func TestMergeQueue(t *testing.T) {
+	m, calls := newTestModel(t)
+	press(m, "2", "enter", "m")
+	shows(t, m, "no merge queue")
+	pr := &m.mine.items[0]
+	pr.HasQueue, pr.ID, pr.HeadSHA = true, "PR8", "abc"
+	press(m, "m")
+	shows(t, m, "Add acme/shop#8 to the merge queue?", "y yes")
+	press(m, "n")
+	if strings.Contains(calls(), "mutation") {
+		t.Fatal("queued without a confirmation")
+	}
+	press(m, "m", "y")
+	if got := calls(); !strings.Contains(got, "enqueuePullRequest") || !strings.Contains(got, `"sha":"abc"`) || strings.Contains(got, "enablePullRequestAutoMerge") {
+		t.Errorf("gh calls:\n%s", got)
+	}
+	m, calls = newTestModel(t)
+	press(m, "2", "j", "enter")
+	pr = &m.mine.items[1] // blocked
+	pr.HasQueue = true
+	press(m, "m")
+	shows(t, m, "as soon as it can?")
+	press(m, "y")
+	if !strings.Contains(calls(), "enablePullRequestAutoMerge") {
+		t.Errorf("gh calls:\n%s", calls())
+	}
+}
+
+func TestThreadsFix(t *testing.T) {
+	m, calls := newTestModel(t)
+	press(m, "2", "j", "enter", "a")
+	shows(t, m, "There are no unresolved threads.")
+	m.mine.items[1].Unresolved = 2
+	press(m, "a") // fails: there is no clone here
+	shows(t, m, "Review threads", "R start over")
+	thread := func(who, body string) *github.Thread {
+		return &github.Thread{ID: body, Path: "a.go", Line: 3, Comments: []github.ThreadComment{{Author: who, Body: body}}}
+	}
+	fix := &review.Fix{Summary: "One is right.", Message: "fix: rename it", Items: []review.FixItem{
+		{Thread: thread("ann", "Rename it"), Verdict: "agree", Why: "It misleads.", Reply: "Renamed.", Edits: []review.Edit{{File: "a.go", Old: "x", New: "y"}}},
+		{Thread: thread("me", "It is needed"), Verdict: "disagree", Why: "Used in b.go.", Reply: "See b.go."},
+	}}
+	key := "acme/shop#7 threads"
+	m.Update(fixedMsg{key: key, fix: fix})
+	shows(t, m, "One is right.", "[x] agree a.go:3", "@ann: Rename it", "> Renamed.", "changes a.go", "[ ] disagree", "You had the last word", "Commit: fix: rename it")
+	m.Update(editedMsg{key: key, index: 0, text: "Done."})
+	press(m, "s", "p")
+	shows(t, m, "> Done.", "edited", "push the changes to", "post 1 reply, resolve these threads?")
+	press(m, "n", "space", "p")
+	shows(t, m, "Nothing is ticked.")
+	press(m, "q")
+	shows(t, m, "1 change not posted or pushed")
+	if strings.Contains(calls(), "mutation") {
+		t.Errorf("sent without a confirmation:\n%s", calls())
+	}
+}
+
+func TestChecksFix(t *testing.T) {
+	m, calls := newTestModel(t)
+	press(m, "2", "j", "enter", "f")
+	shows(t, m, "No check has failed.")
+	m.mine.items[1].Checks = "FAILURE"
+	press(m, "f")
+	m.Update(fixedMsg{key: "acme/shop#7 checks", fix: &review.Fix{Summary: "A timeout.", Cause: "flaky", Rerun: []review.Rerun{{RunID: 5}},
+		Items: []review.FixItem{{Title: "unit", Why: "npm timed out."}}}})
+	shows(t, m, "unit · looks flaky", "npm timed out.")
+	press(m, "p")
+	shows(t, m, "run the failed checks again?")
+	if strings.Contains(calls(), "rerun") {
+		t.Error("ran without a confirmation")
+	}
+	press(m, "y")
+	if !strings.Contains(calls(), "run rerun 5") {
+		t.Errorf("gh calls:\n%s", calls())
+	}
+}
+
+func TestNewsNotifies(t *testing.T) {
+	m, _ := newTestModel(t)
+	got := make(chan string, 9)
+	m.Notify = func(title, _ string) { got <- title }
+	items := slices.Clone(m.mine.items)
+	items[1].Checks, items[0].MergeState = "FAILURE", "UNKNOWN"
+	items[0].Ready.OK = false
+	m.Update(mineMsg{items: items})
+	select {
+	case s := <-got:
+		if s != "acme/shop#7: checks failed" {
+			t.Errorf("notified %q", s)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no notification")
+	}
+	items = slices.Clone(items)
+	i := slices.IndexFunc(items, func(p prlist.MineItem) bool { return p.Number == 8 })
+	items[i].MergeState, items[i].Ready.OK = "CLEAN", true // as before: no news
+	m.Update(mineMsg{items: items})
+	select {
+	case s := <-got:
+		t.Errorf("notified %q again", s)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// Nothing is checked out before you confirm, nor over uncommitted work.
+func TestCheckoutAsks(t *testing.T) {
+	m, calls := newTestModel(t)
+	press(m, "1", "enter", "u", "b")
+	shows(t, m, "Check out the branch of acme/shop#1")
+	press(m, "n")
+	if strings.Contains(calls(), "checkout") {
+		t.Fatal("checked out without a confirmation")
+	}
+	press(m, "b", "y")
+	if !strings.Contains(calls(), "pr checkout 1") {
+		t.Errorf("gh calls:\n%s", calls())
+	}
 }
 
 // README.md lists the same shortcuts as the help screen.

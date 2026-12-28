@@ -79,15 +79,15 @@ func reviewAndNotify(ctx context.Context, reviewPR ReviewFunc, pr github.PR, why
 		log.Printf("watch: %s: %v", key, err)
 		return
 	}
-	notify(
+	Notify(
 		fmt.Sprintf("%s: %s", key, review.VerdictText(rev.Verdict)),
 		fmt.Sprintf("@%s: %s (%d comments)", pr.Author, pr.Title, len(rev.Comments)),
 	)
 }
 
-// notify shows a desktop notification. Title and body are passed as arguments,
+// Notify shows a desktop notification. Title and body are passed as arguments,
 // never spliced into the script, because PR titles are untrusted.
-var notify = func(title, body string) {
+var Notify = func(title, body string) {
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "darwin":

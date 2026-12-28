@@ -85,7 +85,7 @@ func TestSlackPollError(t *testing.T) {
 
 // notifyOff stops tests from showing desktop notifications.
 func notifyOff(t *testing.T) {
-	old := notify
-	notify = func(title, body string) {}
-	t.Cleanup(func() { notify = old })
+	old := Notify
+	Notify = func(title, body string) {}
+	t.Cleanup(func() { Notify = old })
 }

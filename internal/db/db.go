@@ -19,7 +19,7 @@ import (
 )
 
 // Tables are the kinds of records kept.
-var Tables = []string{"reviews", "uitests", "usage"}
+var Tables = []string{"reviews", "feedback", "uitests", "usage"}
 
 // DB is the app's SQLite database.
 type DB struct{ sql *sql.DB }

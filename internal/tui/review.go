@@ -65,7 +65,7 @@ func (m *model) openPR(pr github.PR) tea.Cmd {
 	}
 	r.loading, r.err = true, nil
 	r.reviewing = r.rev == nil && m.Reviewer.Stored(pr.Key()) == nil
-	return m.loadReview(pr, false)
+	return m.loadReview(pr, stored)
 }
 
 func (m *model) gotReview(msg reviewMsg) {
@@ -220,9 +220,18 @@ func (m *model) reviewKey(k tea.KeyPressMsg) tea.Cmd {
 		case r.loading || r.posting:
 		case r.rev == nil: // it failed: nothing to lose
 			r.loading, r.reviewing, r.err = true, true, nil
-			return m.loadReview(r.pr, true)
+			return m.loadReview(r.pr, again)
 		default:
 			r.prompt = rerunPrompt
+		}
+	case "n":
+		switch {
+		case r.rev == nil || r.loading || r.posting:
+		case !r.outdated:
+			m.status = "There are no new commits since this review."
+		default:
+			r.loading, r.reviewing, r.err = true, true, nil
+			return m.loadReview(r.pr, onlyNew)
 		}
 	case "S":
 		if r.rev != nil && !r.loading && !r.posting && !m.own(r) {
@@ -282,7 +291,7 @@ func (m *model) promptKey(k tea.KeyPressMsg) tea.Cmd {
 	case rerunPrompt:
 		if k.String() == "y" {
 			r.prompt, r.loading, r.reviewing, r.err = noPrompt, true, true, nil
-			return m.loadReview(r.pr, true)
+			return m.loadReview(r.pr, again)
 		}
 	case postPrompt:
 		if k.String() == "y" {
@@ -358,7 +367,7 @@ func (m *model) reviewView() (head, body, keys string) {
 
 	switch {
 	case r.loading && r.rev == nil:
-		return head, m.spinner() + " Claude is reviewing this PR… (this can take a minute or two)\n\n" +
+		return head, m.spinner() + " " + m.Agent + " is reviewing this PR… (this can take a minute or two)\n\n" +
 			faint.Render("Go back with esc if you like: it goes on."), "d diff · o browser · esc back"
 	case r.err != nil && r.rev == nil:
 		return head, red.Render(wrap(clean(r.err.Error()), m.width)), "R try again · d diff · o browser · esc back"
@@ -392,7 +401,7 @@ func (m *model) reviewLines(r *reviewModel) (lines []string, start, end int) {
 	if r.loading {
 		text := "Checking for new commits…"
 		if r.reviewing {
-			text = "Claude is reviewing this PR again…"
+			text = m.Agent + " is reviewing this PR…"
 		}
 		add(m.spinner() + " " + faint.Render(text))
 	}
@@ -400,7 +409,7 @@ func (m *model) reviewLines(r *reviewModel) (lines []string, start, end int) {
 		add(red.Render(wrap(clean(r.err.Error()), width)))
 	}
 	if r.outdated {
-		add(yellow.Render("Commits were pushed after this review. R runs it again."))
+		add(yellow.Render("Commits were pushed after this review. n reviews what is new, R everything again."))
 	}
 	if rev.Overview != "" {
 		add(prose(rev.Overview, width))
@@ -423,6 +432,13 @@ func (m *model) reviewLines(r *reviewModel) (lines []string, start, end int) {
 		add(faint.Render(wrap(strings.Join(notes, " · "), width)))
 	}
 	add("")
+	if len(rev.Fixed) > 0 {
+		add(green.Render("Settled since the last review:"))
+		for _, c := range rev.Fixed {
+			add(green.Render("✓ ") + faint.Render(strings.ReplaceAll(wrap(oneLine(c.Subject), width-2), "\n", "\n  ")))
+		}
+		add("")
+	}
 	if len(rev.Comments) == 0 {
 		add(faint.Render("No comments."))
 	}
@@ -467,6 +483,9 @@ func (m *model) commentView(r *reviewModel, i int, c review.Comment, width int) 
 		meta += " · " + clean(strings.Join(c.Topics, ", "))
 	}
 	parts := []string{box + " " + labelStyle(c.Label).Bold(true).Render(clean(label)) + faint.Render(meta)}
+	if c.Earlier {
+		parts[0] += yellow.Render(" · still open")
+	}
 	if c.PostedURL != "" {
 		parts[0] += green.Render(" · posted")
 	}

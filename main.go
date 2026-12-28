@@ -17,7 +17,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/agent"
+	"pr-reviewer/internal/circleci"
 	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
@@ -41,13 +42,23 @@ func main() {
 	}
 	defer store.Close()
 	importJSON(store, dataDir)
-	usage := claude.LoadUsage(store)
+	var usage *agent.UsageTracker // only claude reports it
+	if s.agent == "claude" && s.agentCommand == "" {
+		usage = agent.LoadUsage(store)
+	}
+	ai, err := agent.New(s.agent, s.agentCommand, s.model, usage)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return
+	}
 	opts := review.Options{
-		Claude:          &claude.Client{Model: s.model, Usage: usage},
+		Agent:           ai,
 		Conventions:     s.conventions,
 		ConventionsFile: s.conventionsFile,
 		ClonesRoot:      s.clones,
 		PlainCC:         s.ccStyle == "plain",
+		CircleCI:        &circleci.Client{Token: circleci.Token(s.circleTokenFile)},
+		Learn:           s.learn,
 	}
 	me, org, members := lookupTeam(s.team)
 
@@ -80,11 +91,11 @@ func main() {
 	if s.uiTestURL != "" && s.uiTestDir != "" {
 		var err error
 		tester, err = uitest.New(ctx, uitest.Options{
-			Claude: opts.Claude,
-			URL:    s.uiTestURL,
-			Dir:    s.uiTestDir,
-			Notes:  s.uiTestNotes,
-			Team:   s.uiTestTeam,
+			Agent: opts.Agent,
+			URL:   s.uiTestURL,
+			Dir:   s.uiTestDir,
+			Notes: s.uiTestNotes,
+			Team:  s.uiTestTeam,
 		}, store, filepath.Join(dataDir, "ui-tests"))
 		if err != nil {
 			log.Printf("UI tests disabled: %v", err)
@@ -139,7 +150,10 @@ func main() {
 		}
 	}
 
-	app := tui.App{PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: usage}
+	app := tui.App{PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: usage, Agent: ai.Name()}
+	if s.notify {
+		app.Notify = watch.Notify
+	}
 	err = app.Run(ctx)
 	stop() // cancels ctx: reviews and tests stop their claude process and clean up
 	reviewer.Wait(10 * time.Second)
@@ -154,7 +168,7 @@ func main() {
 func importJSON(d *db.DB, dir string) {
 	db.NewTable[review.Review](d, "reviews").Import(filepath.Join(dir, "reviews.json"), "")
 	db.NewTable[uitest.Result](d, "uitests").Import(filepath.Join(dir, "uitests.json"), "")
-	db.NewTable[claude.Usage](d, "usage").Import(filepath.Join(dir, "usage.json"), claude.UsageKey)
+	db.NewTable[agent.Usage](d, "usage").Import(filepath.Join(dir, "usage.json"), agent.UsageKey)
 }
 
 // lookupTeam returns your GitHub login, and the org and members of team

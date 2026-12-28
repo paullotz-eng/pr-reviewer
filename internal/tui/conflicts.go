@@ -13,8 +13,8 @@ import (
 	"pr-reviewer/internal/review"
 )
 
-// Resolving the merge conflicts of one of your PRs: c has Claude do it on this
-// computer, then you look at the result and push it or not.
+// Bringing one of your PRs up to date with its base branch: c merges that, has
+// Claude resolve the conflicts if there are any, and you push the result or not.
 
 // mergeModel is the state of that for one PR.
 type mergeModel struct {
@@ -43,9 +43,6 @@ func (m *model) resolveConflicts(pr prlist.MineItem) tea.Cmd {
 	switch {
 	case mg != nil && (mg.running || mg.res != nil):
 		return nil // the screen says what to do
-	case pr.MergeState != "DIRTY":
-		m.status = "This PR has no merge conflicts, as far as GitHub knows: r asks again."
-		return nil
 	}
 	m.merges[key] = &mergeModel{running: true}
 	m.mine.scroll = 0
@@ -87,10 +84,10 @@ func (m *model) gotMerged(msg mergedMsg) {
 		return // it's on the screen
 	}
 	if msg.err != nil {
-		m.fail(fmt.Errorf("the conflicts of %s aren't resolved: %w", msg.key, msg.err))
+		m.fail(fmt.Errorf("merging the base branch into %s failed: %w", msg.key, msg.err))
 		return
 	}
-	m.status = "The conflicts of " + msg.key + " are resolved: open it in My PRs to push."
+	m.status = msg.key + " is merged with its base branch: open it in My PRs to push."
 }
 
 func (m *model) gotPushed(msg pushedMsg) tea.Cmd {
@@ -117,11 +114,11 @@ func (m *model) mergeStatus(key string) string {
 	case mg == nil:
 		return ""
 	case mg.running:
-		return yellow.Render(m.spinner() + " resolving conflicts…")
+		return yellow.Render(m.spinner() + " merging the base branch…")
 	case mg.res != nil:
-		return yellow.Render("conflicts resolved, not pushed yet")
+		return yellow.Render("merged with its base branch, not pushed yet")
 	}
-	return red.Render("conflicts not resolved")
+	return red.Render("merging the base branch failed")
 }
 
 // mergeLines is what the PR's page shows about it.
@@ -131,7 +128,7 @@ func (m *model) mergeLines(key string, width int) string {
 		return ""
 	}
 	if mg.running {
-		return m.spinner() + " Claude is resolving the merge conflicts, a few minutes. You can go on.\n" +
+		return m.spinner() + " Merging the base branch. With conflicts, " + m.Agent + " takes a few minutes. You can go on.\n" +
 			faint.Render("Nothing is pushed before you have seen it.")
 	}
 	var lines []string
@@ -142,7 +139,11 @@ func (m *model) mergeLines(key string, width int) string {
 	if res == nil {
 		return strings.Join(append(lines, faint.Render("c tries again.")), "\n")
 	}
-	lines = append(lines, bold.Render("Merge conflicts resolved")+yellow.Render(" · not pushed yet"), prose(res.Summary, width))
+	title := "Merge conflicts resolved"
+	if len(res.Resolved) == 0 {
+		title = "Merged with " + clean(res.Base)
+	}
+	lines = append(lines, bold.Render(title)+yellow.Render(" · not pushed yet"), prose(res.Summary, width))
 	for _, r := range res.Resolved {
 		mark, why := green.Render("✓ "), r.Why
 		if !r.Sure {
@@ -154,6 +155,11 @@ func (m *model) mergeLines(key string, width int) string {
 	if res.Unpushed > 0 {
 		lines = append(lines, yellow.Render(wrap(fmt.Sprintf("Your local %s has %s that the PR doesn't: this merge is without them.",
 			clean(res.Branch), plural(res.Unpushed, "commit")), width)))
+	}
+	for _, pr := range m.mine.items {
+		if s := pr.Merge; pr.Key() == key && s != nil && s.Rule.DismissStale && len(s.Approvals) > 0 {
+			lines = append(lines, yellow.Render("Pushing drops the approvals it has."))
+		}
 	}
 	lines = append(lines, faint.Render("Not compiled or tested here: the PR's checks do that after the push."))
 	if mg.pushing {

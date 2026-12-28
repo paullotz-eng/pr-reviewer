@@ -1,4 +1,4 @@
-// Package uitest has Claude test a pull request, or an issue with the PRs
+// Package uitest has the agent test a pull request, or an issue with the PRs
 // that build it, in a real browser, through the Playwright MCP, against a
 // local stack that already runs their code.
 package uitest
@@ -21,7 +21,7 @@ import (
 	"syscall"
 	"time"
 
-	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/agent"
 	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
 )
@@ -72,7 +72,7 @@ type Result struct {
 	CommentURL string        `json:"commentUrl,omitempty"`
 
 	Title    string    `json:"title,omitempty"` // of the PR or issue
-	Error    string    `json:"error,omitempty"` // the run failed before Claude reported
+	Error    string    `json:"error,omitempty"` // the run failed before the agent reported
 	HeadSHA  string    `json:"headSha"`         // the PR's head, or for an issue the checkout's HEAD
 	Started  time.Time `json:"started"`
 	Finished time.Time `json:"finished"`
@@ -92,10 +92,10 @@ func (r *Result) Screenshot(name string) string {
 
 // Options configure the tester.
 type Options struct {
-	Claude *claude.Client
-	URL    string // the local stack, e.g. https://app-dev.example.local
-	Dir    string // the checkout the local stack runs from
-	Notes  string // file describing the environment: login, venue, seed data ("" = none)
+	Agent agent.Agent
+	URL   string // the local stack, e.g. https://app-dev.example.local
+	Dir   string // the checkout the local stack runs from
+	Notes string // file describing the environment: login, venue, seed data ("" = none)
 
 	// Team repo with openspec/ and the team's UI testing skills: issue tests
 	// read the issue's OpenSpec change and the skills' references there ("" = none).
@@ -310,7 +310,7 @@ func (t *Tester) run(ctx context.Context, key, sha string, test func(ctx context
 	t.running, t.cancel = "", nil
 }
 
-// testPR has Claude test a PR; it fills in res.
+// testPR has the agent test a PR; it fills in res.
 func (t *Tester) testPR(ctx context.Context, repo string, n int, res *Result) error {
 	pr, err := github.Details(ctx, repo, n)
 	if err != nil {
@@ -321,7 +321,7 @@ func (t *Tester) testPR(ctx context.Context, repo string, n int, res *Result) er
 	if err != nil {
 		return err
 	}
-	return t.runClaude(ctx, res, systemPrompt, t.prompt(ctx, repo, n, pr, notes), schema, nil)
+	return t.runAgent(ctx, res, systemPrompt, t.prompt(ctx, repo, n, pr, notes), schema, nil)
 }
 
 // notes returns the environment notes file, or "".
@@ -338,7 +338,7 @@ const playwrightMCP = "@playwright/mcp@latest"
 
 // installBrowser downloads the Chromium build that the current Playwright MCP
 // needs, if it's missing. Each release can need a newer one, and the MCP has no
-// tool for Claude to install it.
+// tool for the agent to install it.
 func installBrowser(ctx context.Context, dir string) error {
 	// --no-remove keeps the builds other projects use.
 	cmd := exec.CommandContext(ctx, "npx", "-y", playwrightMCP, "install-browser", "chromium", "--no-shell", "--no-remove", "--no-progress")
@@ -350,9 +350,9 @@ func installBrowser(ctx context.Context, dir string) error {
 	return nil
 }
 
-// runClaude has Claude run a test with the Playwright MCP and reads its
-// report into res. Claude can read the checkout, and the dirs in addDirs.
-func (t *Tester) runClaude(ctx context.Context, res *Result, system, prompt, schema string, addDirs []string) error {
+// runAgent has the agent run a test with the Playwright MCP and reads its
+// report into res. the agent can read the checkout, and the dirs in addDirs.
+func (t *Tester) runAgent(ctx context.Context, res *Result, system, prompt, schema string, addDirs []string) error {
 	os.RemoveAll(res.Output) // the last run's screenshots
 	if err := os.MkdirAll(res.Output, 0o700); err != nil {
 		return err
@@ -362,9 +362,9 @@ func (t *Tester) runClaude(ctx context.Context, res *Result, system, prompt, sch
 		return err
 	}
 
-	// Claude and the MCP server run in the output dir, outside the checkout:
+	// the agent and the MCP server run in the output dir, outside the checkout:
 	// npx there could fail the repo's Node version check, and screenshots land
-	// next to the report. Claude reads the checkout through --add-dir.
+	// next to the report. the agent reads the checkout through --add-dir.
 	mcp, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		"playwright": map[string]any{
 			"command": "npx",
@@ -373,7 +373,7 @@ func (t *Tester) runClaude(ctx context.Context, res *Result, system, prompt, sch
 			"args": []string{"-y", playwrightMCP, "--browser", "chromium", "--isolated", "--ignore-https-errors", "--output-dir", res.Output},
 		},
 	}})
-	out, err := t.opts.Claude.Run(ctx, claude.Request{
+	out, err := t.opts.Agent.Run(ctx, agent.Request{
 		System:     system,
 		Prompt:     prompt,
 		Schema:     schema,
@@ -393,7 +393,7 @@ func (t *Tester) runClaude(ctx context.Context, res *Result, system, prompt, sch
 	return nil
 }
 
-// keepScreenshots turns the screenshot paths Claude reported into file names
+// keepScreenshots turns the screenshot paths the agent reported into file names
 // in res.Output, dropping any that aren't there.
 func keepScreenshots(res *Result) {
 	for i := range res.Checks {

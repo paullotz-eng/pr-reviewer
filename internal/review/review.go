@@ -1,4 +1,4 @@
-// Package review has Claude review a pull request: it builds the prompt,
+// Package review has the agent review a pull request: it builds the prompt,
 // runs the review and a second pass that challenges serious findings, and
 // formats the comments the way the team's Conventional Comments extension does.
 package review
@@ -12,7 +12,8 @@ import (
 	"slices"
 	"strings"
 
-	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/agent"
+	"pr-reviewer/internal/circleci"
 	"pr-reviewer/internal/github"
 )
 
@@ -34,9 +35,11 @@ type Comment struct {
 
 	// Challenge is the second pass's outcome and reason, e.g. "confirmed: ...".
 	Challenge string `json:"challenge,omitempty"`
+
+	Earlier bool `json:"earlier,omitempty"` // found by an earlier review, still open
 }
 
-// Review is what Claude thinks of a PR, plus what it could see while reviewing.
+// Review is what the agent thinks of a PR, plus what it could see while reviewing.
 type Review struct {
 	Overview string    `json:"overview"` // what the PR changes and why, for the reader
 	Summary  string    `json:"summary"`
@@ -54,15 +57,21 @@ type Review struct {
 	// Challenge summarises the second pass that tries to refute serious findings.
 	Challenge string    `json:"challenge,omitempty"`
 	Rejected  []Comment `json:"rejected,omitempty"` // findings the challenger refuted
+
+	Fixed []Comment `json:"fixed,omitempty"` // earlier findings that are settled, see update.go
 }
 
 // Options configure how reviews are run.
 type Options struct {
-	Claude          *claude.Client
+	Agent           agent.Agent
 	Conventions     string // path of the conventions doc inside the PR's repo ("" = off)
 	ConventionsFile string // local fallback for it
 	PlainCC         bool   // plain "issue(blocking): subject" instead of badges
 	ClonesRoot      string // directory holding local clones, for codebase access
+	CircleCI        *circleci.Client
+	Learn           bool // use what you did with earlier findings, see feedback.go
+
+	learned string // that, as instructions
 }
 
 // systemPrompt is the reviewer's instructions; edit prompt.md and rebuild.
@@ -115,10 +124,10 @@ const reviewSchema = `{
   }
 }`
 
-// maxDiff caps the diff sent to Claude, in bytes.
+// maxDiff caps the diff sent to the agent, in bytes.
 const maxDiff = 400_000
 
-// Run has Claude review a PR. With a local clone of the repo, Claude
+// Run has the agent review a PR. With a local clone of the repo, the agent
 // can also read the codebase; serious findings then get a second, fresh pass
 // that tries to refute them.
 func Run(ctx context.Context, o Options, repo string, n int) (*Review, error) {
@@ -127,6 +136,7 @@ func Run(ctx context.Context, o Options, repo string, n int) (*Review, error) {
 		return nil, err
 	}
 	system, conventions := reviewSystemPrompt(ctx, o, repo, pr)
+	system += o.learned
 
 	raw, err := github.Diff(ctx, repo, n)
 	if err != nil {
@@ -145,11 +155,14 @@ func Run(ctx context.Context, o Options, repo string, n int) (*Review, error) {
 		system += codebasePrompt
 	}
 	scope := ws.scope
+	if o.learned != "" {
+		scope += ", your earlier choices"
+	}
 	if k := len(pr.ClosingIssuesReferences); k > 0 {
 		scope += fmt.Sprintf(", %d linked issue(s)", k)
 	}
 
-	out, err := o.Claude.Run(ctx, claude.Request{
+	out, err := o.Agent.Run(ctx, agent.Request{
 		System:    system,
 		Prompt:    prompt,
 		Schema:    reviewSchema,

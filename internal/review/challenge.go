@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"slices"
 
-	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/agent"
 )
 
-// The challenger is a second, fresh Claude pass that tries to refute the
+// The challenger is a second, fresh the agent pass that tries to refute the
 // serious findings of a review before anyone sees them.
 
 const challengeSystem = `You check another reviewer's findings on a GitHub pull request before they are posted. For each finding, try to refute it.
@@ -92,7 +92,7 @@ func challenge(ctx context.Context, o Options, ws workspace, prPrompt string, r 
 		system += challengeCodebase
 	}
 	list, _ := json.MarshalIndent(findings, "", "  ")
-	out, err := o.Claude.Run(ctx, claude.Request{
+	out, err := o.Agent.Run(ctx, agent.Request{
 		System:    system,
 		Prompt:    prPrompt + "\n\nFindings to check:\n" + string(list),
 		Schema:    challengeSchema,

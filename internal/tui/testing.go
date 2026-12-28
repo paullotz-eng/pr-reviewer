@@ -36,6 +36,7 @@ const (
 	noTestPrompt testPrompt = iota
 	startPrompt
 	stopPrompt
+	checkoutPrompt
 	commentPrompt
 )
 
@@ -55,6 +56,7 @@ type jobModel struct {
 	edited   bool
 	starting bool // checking whether the test can start
 	posting  bool
+	checking bool // checking out the code to test
 	err      error
 
 	prompt testPrompt
@@ -78,7 +80,11 @@ type (
 		key string
 		err error
 	}
-	testEndedMsg struct{ key string }
+	testEndedMsg  struct{ key string }
+	checkedOutMsg struct {
+		key, now string
+		err      error
+	}
 	commentedMsg struct {
 		key, url string
 		err      error
@@ -232,6 +238,7 @@ func (m *model) testEnded(key string) tea.Cmd {
 	}
 	text, _ := totest.Status(m.Tester, key)
 	m.status = fmt.Sprintf("UI test of %s: %s", key, text)
+	m.notify("UI test of "+key+" is done", text)
 	return m.loadBoard(false)
 }
 
@@ -304,8 +311,17 @@ func (m *model) jobKey(k tea.KeyPressMsg) tea.Cmd {
 			m.fail(errors.New("UI tests are off for this repo: see ui-test-url and ui-test-dir in the config"))
 		case m.testing != "":
 			m.status = m.testing + " is being tested: wait for it, or stop it with x on its page."
-		case !j.starting:
+		case !j.starting && !j.checking:
 			j.prompt = startPrompt
+		}
+	case "b":
+		switch {
+		case !m.Tester.Supports(j.repo):
+			m.fail(errors.New("UI tests are off for this repo: see ui-test-url and ui-test-dir in the config"))
+		case m.testing != "":
+			m.status = m.testing + " is being tested on this checkout."
+		case !j.checking && !j.starting:
+			j.prompt = checkoutPrompt
 		}
 	case "x":
 		if running {
@@ -366,6 +382,14 @@ func (m *model) jobPromptKey(k tea.KeyPressMsg) tea.Cmd {
 			defer cancel()
 			return startedMsg{j.key(), start(ctx, j.repo, j.n)}
 		}
+	case checkoutPrompt:
+		j.prompt, j.checking, j.err, j.scroll = noTestPrompt, true, nil, 0
+		return func() tea.Msg {
+			ctx, cancel := context.WithTimeout(m.ctx, 3*time.Minute)
+			defer cancel()
+			now, err := m.Tester.Checkout(ctx, j.repo, j.n, j.issue)
+			return checkedOutMsg{j.key(), now, err}
+		}
 	case stopPrompt:
 		j.prompt = noTestPrompt
 		m.Tester.Stop(j.key())
@@ -387,6 +411,19 @@ func (m *model) jobPromptKey(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (m *model) gotCheckout(msg checkedOutMsg) tea.Cmd {
+	j := m.jobs[msg.key]
+	if j == nil {
+		return nil
+	}
+	j.checking, j.err = false, msg.err
+	if msg.err != nil {
+		return nil
+	}
+	m.status = "✓ checked out " + msg.now + ". Let the stack rebuild, then t tests it."
+	return m.loadPlan(j)
+}
+
 func (m *model) gotComment(msg editedMsg) {
 	j := m.jobs[msg.key]
 	switch {
@@ -403,7 +440,7 @@ func (m *model) gotComment(msg editedMsg) {
 
 func (m *model) jobView() (head, body, keys string) {
 	j := m.job
-	keys = "t test · v report"
+	keys = "t test · b check out · v report"
 	if j.issue {
 		keys += " · e edit comment · p post it"
 	}
@@ -437,6 +474,9 @@ func (m *model) jobLines(j *jobModel) []string {
 		add("")
 	}
 	switch {
+	case j.checking:
+		add(m.spinner() + " Checking out the code in " + m.Tester.Dir() + "…")
+		add("")
 	case j.starting:
 		add(m.spinner() + " Checking the checkout and the local stack…")
 		add("")
@@ -481,7 +521,7 @@ func (m *model) jobLines(j *jobModel) []string {
 	res := j.res
 	if res == nil {
 		if m.testing != j.key() && !j.starting {
-			add(faint.Render("Not tested yet. t has Claude test it in a browser on " + m.Tester.URL() + "."))
+			add(faint.Render("Not tested yet. t has " + m.Agent + " test it in a browser on " + m.Tester.URL() + "."))
 		}
 		return lines
 	}
@@ -537,11 +577,17 @@ func (m *model) jobPromptView(j *jobModel) []string {
 	case noTestPrompt:
 		return nil
 	case startPrompt:
-		s = fmt.Sprintf("Have Claude test %s in a browser on %s? It can take up to an hour", j.key(), m.Tester.URL())
+		s = fmt.Sprintf("Have %s test %s in a browser on %s? It can take up to an hour", m.Agent, j.key(), m.Tester.URL())
 		if j.res != nil {
 			s += " and replaces the last report"
 		}
 		s = wrap(s+".", m.width) + "\n" + yellow.Render("y start · n cancel")
+	case checkoutPrompt:
+		what := "the branch of " + j.key()
+		if j.issue {
+			what = "the latest default branch"
+		}
+		s = wrap("Check out "+what+" in "+m.Tester.Dir()+"? With uncommitted changes there it does nothing.", m.width) + "\n" + yellow.Render("y check out · n cancel")
 	case stopPrompt:
 		s = wrap("Stop the test? What it changed on the local stack may not be cleaned up.", m.width) + "\n" + yellow.Render("y stop · n go on")
 	case commentPrompt:

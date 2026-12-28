@@ -164,6 +164,21 @@ func (l *Mine) store(pr github.MyPR, m github.MergeStatus) {
 // knows the checks, conflicts and every rule. m (nil = not loaded) explains
 // what is missing review-wise.
 func Ready(pr github.MyPR, m *github.MergeStatus) Readiness {
+	if pr.InQueue {
+		text := "in the merge queue"
+		if pr.Position > 0 {
+			text += fmt.Sprintf(", position %d", pr.Position)
+		}
+		return Readiness{Text: text, Kind: "good"}
+	}
+	r := readiness(pr, m)
+	if pr.AutoJoin {
+		r.Text += " · joins the merge queue when it can"
+	}
+	return r
+}
+
+func readiness(pr github.MyPR, m *github.MergeStatus) Readiness {
 	var missing []string
 	switch {
 	case m != nil:

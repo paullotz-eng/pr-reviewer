@@ -15,7 +15,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/agent"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/review"
@@ -34,7 +34,9 @@ type App struct {
 	ToTest   *totest.List
 	Tester   *uitest.Tester // nil = UI tests are off
 	Reviewer *review.Reviewer
-	Usage    *claude.UsageTracker
+	Notify   func(title, body string) // desktop notification, nil = off
+	Agent    string                   // its name, like Claude
+	Usage    *agent.UsageTracker
 }
 
 // Run shows the app until the user quits or ctx is cancelled.
@@ -53,6 +55,7 @@ const (
 	jobScreen           // the UI test of an issue or PR
 	reviewScreen
 	diffScreen
+	fixScreen // what Claude proposes for one of your PRs
 	helpScreen
 )
 
@@ -67,13 +70,16 @@ type model struct {
 	list          listModel
 	mine          mineModel
 	test          testModel
-	job           *jobModel               // the UI test shown
-	jobs          map[string]*jobModel    // by key: your edits stay when you leave
-	jobFrom       screen                  // where you opened it
-	testing       string                  // key of what is being tested, "" = nothing
-	merges        map[string]*mergeModel  // by PR key: conflicts being resolved, or waiting for your OK
-	open          *reviewModel            // the PR shown, nil on the list
-	opened        map[string]*reviewModel // by PR key: what you ticked and edited stays when you leave
+	job           *jobModel                  // the UI test shown
+	jobs          map[string]*jobModel       // by key: your edits stay when you leave
+	jobFrom       screen                     // where you opened it
+	testing       string                     // key of what is being tested, "" = nothing
+	merges        map[string]*mergeModel     // by PR key: conflicts being resolved, or waiting for your OK
+	fix           *fixModel                  // the proposal shown
+	fixes         map[string]*fixModel       // by its key
+	known         map[string]prlist.MineItem // your PRs at the last look, for news; nil = none yet
+	open          *reviewModel               // the PR shown, nil on the list
+	opened        map[string]*reviewModel    // by PR key: what you ticked and edited stays when you leave
 	diff          diffModel
 	status        string // one-off message in the footer, cleared by the next key
 	failed        bool   // status is an error
@@ -93,6 +99,7 @@ func newModel(ctx context.Context, a App) *model {
 		opened: map[string]*reviewModel{},
 		jobs:   map[string]*jobModel{},
 		merges: map[string]*mergeModel{},
+		fixes:  map[string]*fixModel{},
 	}
 }
 
@@ -177,6 +184,20 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.gotMine(msg)
 	case boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg:
 		return m, m.testUpdate(msg)
+	case fixedMsg:
+		m.gotFix(msg)
+	case sentMsg:
+		return m, m.gotSent(msg)
+	case fixDiffMsg:
+		if msg.err != nil {
+			m.fail(msg.err)
+			return m, nil
+		}
+		return m, tea.ExecProcess(msg.cmd, func(err error) tea.Msg { return browserMsg{err} })
+	case queuedMsg:
+		return m, m.gotQueued(msg)
+	case checkedOutMsg:
+		return m, m.gotCheckout(msg)
 	case mergedMsg:
 		m.gotMerged(msg)
 	case pushedMsg:
@@ -188,9 +209,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case postedMsg:
 		return m, m.gotPosted(msg)
 	case editedMsg:
-		if msg.index == commentIndex {
+		switch {
+		case m.fixes[msg.key] != nil:
+			m.gotFixEdit(msg)
+		case msg.index == commentIndex:
 			m.gotComment(msg)
-		} else {
+		default:
 			m.gotEdit(msg)
 		}
 	case diffMsg:
@@ -252,6 +276,8 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.reviewKey(k)
 	case diffScreen:
 		return m.diffKey(k)
+	case fixScreen:
+		return m.fixKey(k)
 	}
 	return m.listKey(k)
 }
@@ -280,6 +306,13 @@ func (m *model) quit() tea.Cmd {
 		if mg.running || mg.pushing {
 			running++
 		} else if mg.res != nil {
+			edits++
+		}
+	}
+	for _, f := range m.fixes {
+		if f.running || f.sending {
+			running++
+		} else if f.fix != nil && !f.done {
 			edits++
 		}
 	}
@@ -316,6 +349,8 @@ func (m *model) View() tea.View {
 		head, body, keys = m.reviewView()
 	case diffScreen:
 		head, body, keys = m.diffView()
+	case fixScreen:
+		head, body, keys = m.fixView()
 	default:
 		head, body, keys = m.listView()
 	}
@@ -343,7 +378,12 @@ func (m *model) busy() bool {
 		}
 	}
 	for _, j := range m.jobs {
-		if j.planLoading || j.starting || j.posting {
+		if j.planLoading || j.starting || j.posting || j.checking {
+			return true
+		}
+	}
+	for _, f := range m.fixes {
+		if f.running || f.sending {
 			return true
 		}
 	}
@@ -427,15 +467,28 @@ func (m *model) loadThreads(pr github.PR) tea.Cmd {
 	}
 }
 
-// loadReview returns a PR's stored review, or has Claude write one.
-func (m *model) loadReview(pr github.PR, force bool) tea.Cmd {
+// how a review is loaded.
+type how int
+
+const (
+	stored  how = iota // the stored one, or have Claude write one if there is none
+	again              // have Claude write a new one
+	onlyNew            // have Claude review what is new since the stored one
+)
+
+// loadReview returns a PR's review.
+func (m *model) loadReview(pr github.PR, how how) tea.Cmd {
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, 15*time.Minute)
 		defer cancel()
 		rev := m.Reviewer.Stored(pr.Key())
 		var err error
-		if rev == nil || force {
-			if rev, err = m.Reviewer.Review(ctx, pr.Repo, pr.Number); err != nil {
+		if rev == nil || how != stored {
+			do := m.Reviewer.Review
+			if rev != nil && how == onlyNew {
+				do = m.Reviewer.Update
+			}
+			if rev, err = do(ctx, pr.Repo, pr.Number); err != nil {
 				return reviewMsg{key: pr.Key(), err: err}
 			}
 		}

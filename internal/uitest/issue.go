@@ -151,7 +151,7 @@ func (t *Tester) StartIssue(ctx context.Context, repo string, n int) error {
 		if t.opts.Team != "" {
 			dirs = append(dirs, t.opts.Team)
 		}
-		return t.runClaude(ctx, res, issueSystemPrompt, t.issuePrompt(p, notes, time.Now()), issueSchema, dirs)
+		return t.runAgent(ctx, res, issueSystemPrompt, t.issuePrompt(p, notes, time.Now()), issueSchema, dirs)
 	})
 }
 

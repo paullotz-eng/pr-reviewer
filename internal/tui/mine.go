@@ -26,6 +26,7 @@ type mineModel struct {
 	threadsLoading bool
 	threadsErr     error
 	scroll         int
+	queueing       string // key of the PR to confirm m for
 }
 
 func (l *mineModel) index() int {
@@ -49,6 +50,7 @@ func (m *model) gotMine(msg mineMsg) {
 	}
 	slices.SortStableFunc(msg.items, func(a, b prlist.MineItem) int { return cmp.Compare(order(a), order(b)) })
 	l.items = msg.items
+	m.news(msg.items)
 }
 
 func (m *model) mineKey(k tea.KeyPressMsg) tea.Cmd {
@@ -136,6 +138,9 @@ func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	pr := l.items[l.index()]
+	if l.queueing != "" {
+		return m.queueConfirm(k, pr)
+	}
 	if cmd, ok := m.mergeKey(pr.Key(), k.String()); ok {
 		return cmd
 	}
@@ -160,6 +165,20 @@ func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
 		return tea.Batch(m.loadMine(true), m.loadThreads(pr.PR))
 	case "c":
 		return m.resolveConflicts(pr)
+	case "m":
+		m.askQueue(pr)
+	case "a":
+		if pr.Unresolved == 0 && len(l.threads) == 0 && m.fixes[pr.Key()+" "+string(threadsFix)] == nil {
+			m.status = "There are no unresolved threads."
+			return nil
+		}
+		return m.openFix(pr.PR, threadsFix)
+	case "f":
+		if pr.Checks != "FAILURE" && pr.Checks != "ERROR" && m.fixes[pr.Key()+" "+string(checksFix)] == nil {
+			m.status = "No check has failed."
+			return nil
+		}
+		return m.openFix(pr.PR, checksFix)
 	case "u":
 		return m.openPRTest(pr.PR)
 	case "v":
@@ -179,8 +198,24 @@ func (m *model) minePRView() (head, body, keys string) {
 		return bold.Render("My PRs"), faint.Render("This PR isn't open anymore."), "esc back"
 	}
 	pr := l.items[l.index()]
-	if pr.MergeState == "DIRTY" {
-		keys = "c resolve conflicts · " + strings.TrimPrefix(keys, "j/k scroll · ")
+	var more []string
+	for _, k := range []struct {
+		on   bool
+		text string
+	}{
+		{pr.MergeState == "DIRTY", "c resolve conflicts"}, {pr.MergeState == "BEHIND", "c update"},
+		{pr.Checks == "FAILURE" || pr.Checks == "ERROR", "f failed checks"}, {pr.Unresolved > 0, "a answer threads"},
+		{pr.HasQueue, "m merge queue"},
+	} {
+		if k.on {
+			more = append(more, k.text)
+		}
+	}
+	if more != nil {
+		keys = strings.Join(more, " · ") + " · " + strings.TrimPrefix(keys, "j/k scroll · ")
+	}
+	if l.queueing == pr.Key() {
+		keys = m.queuePrompt(pr) + "  y yes · n cancel"
 	}
 	head = spread(m.width, bold.Render(oneLine(pr.Title)), faint.Render(pr.Key()))
 	lines := m.minePRLines(pr)
@@ -217,13 +252,13 @@ func (m *model) minePRLines(pr prlist.MineItem) []string {
 	case "PENDING", "EXPECTED":
 		check(false, "checks are running")
 	case "FAILURE", "ERROR":
-		check(false, "checks are failing")
+		check(false, "checks are failing: f has "+m.Agent+" look into it")
 	}
 	switch pr.MergeState {
 	case "DIRTY":
-		check(false, "has merge conflicts: c has Claude resolve them")
+		check(false, "has merge conflicts: c has "+m.Agent+" resolve them")
 	case "BEHIND":
-		check(false, "is behind its base branch")
+		check(false, "is behind its base branch: c brings it up to date")
 	}
 	if s := pr.Merge; s == nil {
 		add(faint.Render("What it needs review-wise couldn't be loaded: r tries again."))
@@ -270,7 +305,7 @@ func (m *model) minePRLines(pr prlist.MineItem) []string {
 	case len(l.threads) == 0:
 		add(faint.Render("No unresolved review threads."))
 	default:
-		add(bold.Render(plural(len(l.threads), "unresolved thread")))
+		add(bold.Render(plural(len(l.threads), "unresolved thread")) + faint.Render("  (a has "+m.Agent+" prepare answers)"))
 	}
 	for _, t := range l.threads {
 		add("")

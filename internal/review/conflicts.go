@@ -16,12 +16,12 @@ import (
 	"strconv"
 	"strings"
 
-	"pr-reviewer/internal/claude"
+	"pr-reviewer/internal/agent"
 	"pr-reviewer/internal/github"
 )
 
 // Resolving a PR's merge conflicts: the base branch is merged into the PR's in
-// a temporary checkout, Claude decides each conflict, and the app applies that
+// a temporary checkout, the agent decides each conflict, and the app applies that
 // and commits it. Nothing leaves this computer until PushMerge.
 
 // conflictsPrompt is the instructions; edit conflicts.md and rebuild.
@@ -61,13 +61,10 @@ const conflictsSchema = `{
 // Merge is a merge commit that settles a PR's conflicts. It is in the local
 // clone, on no branch, until it is pushed.
 type Merge struct {
-	Base, Branch string // the PR's branches
-	SHA          string
-	Summary      string
-	Resolved     []Resolution
-	Unpushed     int // commits on your local branch that the PR doesn't have
-
-	clone string
+	branch
+	SHA      string
+	Summary  string
+	Resolved []Resolution
 }
 
 // Resolution is how one conflict was settled, or a change next to them.
@@ -78,7 +75,7 @@ type Resolution struct {
 }
 
 // ErrMoved is returned when the PR's branch changed since it was merged.
-var ErrMoved = errors.New("the PR got new commits meanwhile: nothing was pushed, resolve the conflicts again")
+var ErrMoved = errors.New("the PR got new commits meanwhile: nothing was pushed, start again")
 
 // conflict is one place git couldn't merge.
 type conflict struct {
@@ -99,29 +96,14 @@ func (r *Reviewer) ResolveConflicts(ctx context.Context, repo string, n int) (*M
 }
 
 func resolveConflicts(ctx context.Context, o Options, repo string, n int) (*Merge, error) {
-	pr, err := github.Details(ctx, repo, n)
+	pr, br, err := openBranch(ctx, o, repo, n)
 	if err != nil {
 		return nil, err
 	}
-	if pr.IsCrossRepository {
-		return nil, errors.New("this PR comes from a fork: resolve its conflicts there")
-	}
-	clone := findClone(o.ClonesRoot, repo)
-	if clone == "" {
-		return nil, fmt.Errorf("no local clone of %s in %s: the merge needs one", repo, o.ClonesRoot)
-	}
-	m := &Merge{Base: pr.BaseRefName, Branch: pr.HeadRefName, clone: clone}
-	base, head := "refs/remotes/origin/"+m.Base, "refs/remotes/origin/"+m.Branch
-	if err := git(ctx, clone, "fetch", "--no-tags", "--quiet", "origin",
-		"+refs/heads/"+m.Base+":"+base, "+refs/heads/"+m.Branch+":"+head); err != nil {
-		return nil, err
-	}
+	m := &Merge{branch: br}
+	clone, base, head := br.clone, br.baseRef, br.headRef
 	if git(ctx, clone, "merge-base", "--is-ancestor", base, head) == nil {
 		return nil, fmt.Errorf("the PR has everything from %s already: GitHub may need a moment to notice", m.Base)
-	}
-	// Fails if you have no local branch, which is fine.
-	if out, err := gitOutput(ctx, clone, "rev-list", "--count", head+"..refs/heads/"+m.Branch); err == nil {
-		m.Unpushed, _ = strconv.Atoi(strings.TrimSpace(out))
 	}
 
 	dir, cleanup, err := checkout(ctx, clone, n, head)
@@ -129,7 +111,7 @@ func resolveConflicts(ctx context.Context, o Options, repo string, n int) (*Merg
 		return nil, err
 	}
 	defer cleanup()
-	// diff3 shows Claude what both sides started from. rerere would replay and
+	// diff3 shows the agent what both sides started from. rerere would replay and
 	// record resolutions in your clone.
 	mergeErr := git(ctx, dir, "-c", "merge.conflictStyle=diff3", "-c", "rerere.enabled=false",
 		"merge", "--no-ff", "--no-commit", "--quiet", base)
@@ -156,13 +138,13 @@ func resolveConflicts(ctx context.Context, o Options, repo string, n int) (*Merg
 	return m, err
 }
 
-// settle has Claude decide the conflicts, and applies and stages that in dir.
+// settle has the agent decide the conflicts, and applies and stages that in dir.
 func settle(ctx context.Context, o Options, dir string, pr *github.PRDetails, base string, conflicts []conflict, m *Merge) error {
 	prompt := settlePrompt(ctx, dir, pr, base, conflicts)
 	if len(prompt) > maxDiff {
 		return fmt.Errorf("%d conflicts are too much text to resolve this way: resolve them by hand", len(conflicts))
 	}
-	out, err := o.Claude.Run(ctx, claude.Request{
+	out, err := o.Agent.Run(ctx, agent.Request{
 		System: conflictsPrompt, Prompt: prompt, Schema: conflictsSchema, Dir: dir, ReadFiles: true,
 	})
 	if err != nil {
@@ -207,7 +189,7 @@ func settlePrompt(ctx context.Context, dir string, pr *github.PRDetails, base st
 	return b.String()
 }
 
-// answer is what Claude decided.
+// answer is what the agent decided.
 type answer struct {
 	Summary   string   `json:"summary"`
 	Conflicts []choice `json:"conflicts"`
@@ -241,13 +223,13 @@ func (a answer) apply(ctx context.Context, dir string, conflicts []conflict) ([]
 	for i, c := range conflicts {
 		at := slices.IndexFunc(a.Conflicts, func(x choice) bool { return x.ID == i+1 })
 		if at < 0 {
-			return nil, fmt.Errorf("Claude left a conflict in %s open", c.file)
+			return nil, fmt.Errorf("the agent left a conflict in %s open", c.file)
 		}
 		r := a.Conflicts[at]
 		done = append(done, Resolution{c.file, r.Why, r.Sure})
 		if c.deleted != "" {
 			if r.Take != "ours" && r.Take != "theirs" {
-				return nil, fmt.Errorf("Claude gave no usable answer for %s, which one side deleted", c.file)
+				return nil, fmt.Errorf("the agent gave no usable answer for %s, which one side deleted", c.file)
 			}
 			if r.Take == c.deleted {
 				err = git(ctx, dir, "rm", "--quiet", "--force", "--", c.file)
@@ -261,7 +243,7 @@ func (a answer) apply(ctx context.Context, dir string, conflicts []conflict) ([]
 		}
 		text, ok := c.pick(r.Take, r.Text)
 		if !ok || hasMarkers(text) {
-			return nil, fmt.Errorf("Claude gave no usable answer for the conflict in %s:%d", c.file, c.line)
+			return nil, fmt.Errorf("the agent gave no usable answer for the conflict in %s:%d", c.file, c.line)
 		}
 		texts[c.file] = append(texts[c.file], text)
 	}
@@ -277,14 +259,14 @@ func (a answer) apply(ctx context.Context, dir string, conflicts []conflict) ([]
 	for _, e := range a.Edits {
 		// Only files of the repo: not .git, and nothing new.
 		if err := git(ctx, dir, "ls-files", "--error-unmatch", "--", e.File); err != nil {
-			return nil, fmt.Errorf("Claude wants to change %s, which isn't in the merge", e.File)
+			return nil, fmt.Errorf("the agent wants to change %s, which isn't in the merge", e.File)
 		}
 		b, err := root.ReadFile(e.File)
 		if err != nil {
 			return nil, err
 		}
 		if e.Old == "" || strings.Count(string(b), e.Old) != 1 {
-			return nil, fmt.Errorf("a change Claude wants in %s doesn't fit the file: try again", e.File)
+			return nil, fmt.Errorf("a change the agent wants in %s doesn't fit the file: try again", e.File)
 		}
 		if err := write(ctx, root, dir, e.File, strings.Replace(string(b), e.Old, e.New, 1)); err != nil {
 			return nil, err
@@ -467,25 +449,14 @@ func mergeWords(ctx context.Context, c conflict) string {
 
 // Diff is the command that shows, in git's pager, how the conflicts were
 // resolved: the merge compared to what git could do by itself.
-func (m *Merge) Diff() *exec.Cmd {
-	cmd := exec.Command("git", "-C", m.clone, "show", "--remerge-diff", "--format=%s%n", m.SHA)
-	cmd.Env = append(os.Environ(), "LESS=-R") // without git's -F, which closes a short diff at once
-	return cmd
-}
+func (m *Merge) Diff() *exec.Cmd { return m.show(m.SHA, "--remerge-diff") }
 
-// PushMerge pushes the merge to the PR's branch. It never overwrites commits:
-// git refuses the push if the branch got new ones.
-func (r *Reviewer) PushMerge(ctx context.Context, m *Merge) error {
-	err := git(ctx, m.clone, "push", "--quiet", "origin", m.SHA+":refs/heads/"+m.Branch)
-	if err != nil && (strings.Contains(err.Error(), "fetch first") || strings.Contains(err.Error(), "non-fast-forward")) {
-		return ErrMoved
-	}
-	return err
-}
+// PushMerge pushes the merge to the PR's branch.
+func (r *Reviewer) PushMerge(ctx context.Context, m *Merge) error { return m.push(ctx, m.SHA) }
 
 // gitOutput runs git like git does and returns what it prints.
 func gitOutput(ctx context.Context, dir string, args ...string) (string, error) {
 	var out bytes.Buffer
-	err := runGit(ctx, dir, &out, args...)
+	err := runGit(ctx, dir, gitIO{stdout: &out}, args...)
 	return out.String(), err
 }
