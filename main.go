@@ -23,6 +23,7 @@ import (
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/tasks"
 	"pr-reviewer/internal/totest"
 	"pr-reviewer/internal/tui"
 	"pr-reviewer/internal/uitest"
@@ -150,7 +151,7 @@ func main() {
 		}
 	}
 
-	app := tui.App{PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: usage, Agent: ai.Name()}
+	app := tui.App{Tasks: tasks.New(store), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: usage, Agent: ai.Name()}
 	if s.notify {
 		app.Notify = watch.Notify
 	}

@@ -2,16 +2,17 @@
 
 # pr-reviewer
 
-Terminal app with three views:
+Terminal app with four views:
 
+- **Tasks:** your own to-dos on a kanban board, and your habits.
 - **To review:** list open PRs, open one, Claude reviews it, edit the suggested
   [Conventional Comments](https://conventionalcomments.org), then post them one by
   one or submit them together as a GitHub review with a verdict.
+- **To test:** have Claude test an issue in a browser on your local stack, read
+  the HTML report, and post the result on the issue.
 - **My PRs:** which of your PRs can merge and what the others still need. Claude
   prepares answers to review threads, fixes for failed checks and resolved merge
   conflicts; you look at them and send them. Then add the PR to the merge queue.
-- **To test:** have Claude test an issue in a browser on your local stack, read
-  the HTML report, and post the result on the issue.
 
 Requires `gh` (authenticated) and `claude` on your PATH, or [another
 agent](#other-agents). Written in Go, with
@@ -48,9 +49,35 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 
 | Key | What it does |
 |---|---|
-| `tab, 1 / 2 / 3` | switch between To review, My PRs and To test |
+| `tab, 1 / 2 / 3 / 4` | switch between Tasks, To review, To test and My PRs |
 | `enter, l, →` | open the PR or issue |
 | `r` | refresh from GitHub (also happens every minute) |
+
+**Tasks**
+
+| Key | What it does |
+|---|---|
+| `n` | add a task |
+| `h / l, ← / →` | go to the column on the left / right |
+| `space` | start the task, then finish it |
+| `H / L` | move the task a column left / right |
+| `J / K` | move the task down / up in its column |
+| `enter, e` | edit its title, due date and notes in your $EDITOR |
+| `o` | open the first link in the task |
+| `d` | delete the task (asks first) |
+| `D` | delete all finished tasks (asks first) |
+| `+ / -` | raise / lower the limit of tasks in Doing |
+| `t` | switch to your habits and back |
+
+**Habits**
+
+| Key | What it does |
+|---|---|
+| `n` | add a habit |
+| `space` | tick the day, or take the tick back |
+| `h / l, ← / →` | go to the day before / after, up to a week back |
+| `e` | rename it |
+| `d` | delete it with its history (asks first) |
 
 **To review**
 
@@ -162,6 +189,19 @@ that is up to you, so give it read-only tools. Agents without a way to ask for
 JSON get the schema in the prompt, and a second try if the answer doesn't match.
 The instructions were written for Claude; other models may review differently.
 The plan usage in the header is only known for Claude.
+
+## Tasks
+
+![The task board](docs/tasks.svg)
+
+- **Board:** To do, Doing and Done. Doing holds 3 tasks at most (`+` / `-` change
+  that): when it is full, finish something before you start the next one.
+- **Editing:** a task opens in your editor. The first line is the title, `due:` takes
+  a date like `2026-12-31`, `today` or `tomorrow`, and the rest are notes.
+- **Habits:** `t` shows them, with a week to tick and how many days in a row you
+  kept each one up.
+- They are only in the app's database on this machine: no account, and nothing is
+  sent anywhere.
 
 ## To review
 
@@ -369,11 +409,12 @@ internal/uitest/       testing a PR, or an issue with its PRs, in a browser on
                        your local stack, and the HTML report
 internal/prlist/       the PRs to review and your own, their filters, and whether
                        yours can merge
+internal/tasks/        your own tasks and habits
 internal/totest/       the issues to test on the board, and posting a test's
                        comment (ticking ACs, moving the issue)
 internal/tui/          the terminal UI
 ```
 
-`github`, `circleci`, `db` and `agent` (which uses `db`) don't depend on the rest; `review`
+`github`, `circleci`, `db`, and `agent` and `tasks` (which use `db`) don't depend on the rest; `review`
 and `uitest` build on them, `watch` and `prlist` on `review`, `totest` on
 `uitest`, and `tui` on all of these except `watch`.

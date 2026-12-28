@@ -26,9 +26,29 @@ var shortcuts = []struct {
 		{"q, ctrl+c", "quit"},
 	}},
 	{"Lists", []shortcut{
-		{"tab, 1 / 2 / 3", "switch between To review, My PRs and To test"},
+		{"tab, 1 / 2 / 3 / 4", "switch between Tasks, To review, To test and My PRs"},
 		{"enter, l, →", "open the PR or issue"},
 		{"r", "refresh from GitHub (also happens every minute)"},
+	}},
+	{"Tasks", []shortcut{
+		{"n", "add a task"},
+		{"h / l, ← / →", "go to the column on the left / right"},
+		{"space", "start the task, then finish it"},
+		{"H / L", "move the task a column left / right"},
+		{"J / K", "move the task down / up in its column"},
+		{"enter, e", "edit its title, due date and notes in your $EDITOR"},
+		{"o", "open the first link in the task"},
+		{"d", "delete the task (asks first)"},
+		{"D", "delete all finished tasks (asks first)"},
+		{"+ / -", "raise / lower the limit of tasks in Doing"},
+		{"t", "switch to your habits and back"},
+	}},
+	{"Habits", []shortcut{
+		{"n", "add a habit"},
+		{"space", "tick the day, or take the tick back"},
+		{"h / l, ← / →", "go to the day before / after, up to a week back"},
+		{"e", "rename it"},
+		{"d", "delete it with its history (asks first)"},
 	}},
 	{"To review", []shortcut{
 		{"/", "filter as you type; enter searches GitHub, esc clears"},
@@ -108,7 +128,7 @@ func helpText() string {
 		}
 		b.WriteString(bold.Render(s.title))
 		for _, k := range s.keys {
-			b.WriteString("\n  " + cyan.Render(fmt.Sprintf("%-16s", k.keys)) + "  " + k.does)
+			b.WriteString("\n  " + cyan.Render(fmt.Sprintf("%-18s", k.keys)) + "  " + k.does)
 		}
 	}
 	return b.String()

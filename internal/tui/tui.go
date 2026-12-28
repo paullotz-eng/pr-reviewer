@@ -19,6 +19,7 @@ import (
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/tasks"
 	"pr-reviewer/internal/totest"
 	"pr-reviewer/internal/uitest"
 )
@@ -29,6 +30,7 @@ import (
 
 // App is what the terminal UI works on.
 type App struct {
+	Tasks    *tasks.Store // your own tasks and habits
 	PRs      *prlist.List // to review
 	Mine     *prlist.Mine // your own
 	ToTest   *totest.List
@@ -49,6 +51,7 @@ type screen int
 
 const (
 	listScreen   screen = iota
+	tasksScreen         // your tasks and habits
 	mineScreen          // your PRs
 	minePRScreen        // one of them: what it needs to merge, and its open threads
 	testScreen          // the issues to test
@@ -67,6 +70,7 @@ type model struct {
 	home          screen // the list you came from: listScreen or mineScreen
 	before        screen // what the help covers
 	helpTop       int
+	tasks         tasksModel
 	list          listModel
 	mine          mineModel
 	test          testModel
@@ -91,8 +95,9 @@ func newModel(ctx context.Context, a App) *model {
 	in := textinput.New()
 	in.Prompt = "/ "
 	in.Placeholder = "filter, Enter searches GitHub"
-	return &model{
-		App: a, ctx: ctx, width: 80, height: 24,
+	m := &model{
+		App: a, ctx: ctx, width: 80, height: 24, screen: tasksScreen,
+		tasks:  newTasksModel(),
 		list:   listModel{input: in, loading: true, filter: prlist.Filter{Sort: "updated"}},
 		mine:   mineModel{loading: true},
 		test:   testModel{loading: true},
@@ -101,6 +106,8 @@ func newModel(ctx context.Context, a App) *model {
 		merges: map[string]*mergeModel{},
 		fixes:  map[string]*fixModel{},
 	}
+	m.loadTasks()
+	return m
 }
 
 type (
@@ -169,11 +176,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(msg.Width, 20), max(msg.Height, 8)
 		m.list.input.SetWidth(m.width - 4)
+		m.tasks.input.SetWidth(m.width - 14)
 		m.diff.wrap(m.width)
 	case spinMsg:
 		m.spin++
 		return m, tea.Batch(m.watchTest(), m.spinTick())
 	case refreshMsg:
+		m.loadTasks()
 		return m, tea.Batch(m.loadList(true), m.loadMine(true), m.loadBoard(true), refreshTick())
 	case listMsg:
 		m.gotList(msg)
@@ -212,6 +221,8 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case m.fixes[msg.key] != nil:
 			m.gotFixEdit(msg)
+		case msg.index == taskIndex:
+			m.gotTask(msg)
 		case msg.index == commentIndex:
 			m.gotComment(msg)
 		default:
@@ -227,8 +238,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case tea.KeyPressMsg:
 		return m, m.key(msg)
-	default: // the cursor's blinking
+	default: // the cursor's blinking, and pasted text
 		var cmd tea.Cmd
+		if m.tasks.input.Focused() {
+			m.tasks.input, cmd = m.tasks.input.Update(msg)
+			return m, cmd
+		}
 		m.list.input, cmd = m.list.input.Update(msg)
 		return m, cmd
 	}
@@ -237,7 +252,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 	m.status, m.failed = "", false
-	typing := m.screen == listScreen && m.list.input.Focused()
+	typing := m.screen == listScreen && m.list.input.Focused() || m.screen == tasksScreen && (m.tasks.input.Focused() || m.tasks.confirm != nil)
 	if k.String() == "ctrl+c" || k.String() == "q" && !typing {
 		return m.quit()
 	}
@@ -246,9 +261,9 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		m.before, m.screen, m.helpTop = m.screen, helpScreen, 0
 		return nil
 	}
-	if m.screen == listScreen && !typing || m.screen == mineScreen || m.screen == testScreen {
-		views := []screen{listScreen, mineScreen, testScreen}
-		at := slices.Index(views, m.screen)
+	views := []screen{tasksScreen, listScreen, testScreen, mineScreen}
+	if at := slices.Index(views, m.screen); at >= 0 && !typing {
+		m.loadTasks() // another open app may have changed them
 		switch k.String() {
 		case "tab":
 			m.screen = views[(at+1)%len(views)]
@@ -256,12 +271,14 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		case "shift+tab":
 			m.screen = views[(at+len(views)-1)%len(views)]
 			return nil
-		case "1", "2", "3":
+		case "1", "2", "3", "4":
 			m.screen = views[k.String()[0]-'1']
 			return nil
 		}
 	}
 	switch m.screen {
+	case tasksScreen:
+		return m.tasksKey(k)
 	case mineScreen:
 		return m.mineKey(k)
 	case minePRScreen:
@@ -335,6 +352,8 @@ func (m *model) bodyHeight() int { return m.height - 3 }
 func (m *model) View() tea.View {
 	var head, body, keys string
 	switch m.screen {
+	case tasksScreen:
+		head, body, keys = m.tasksView()
 	case mineScreen:
 		head, body, keys = m.mineView()
 	case minePRScreen:
@@ -409,7 +428,7 @@ func (m *model) menu() string {
 		}
 		return faint.Render(" " + text + " ")
 	}
-	menu := tab(listScreen, "1 To review") + " " + tab(mineScreen, "2 My PRs") + " " + tab(testScreen, "3 To test")
+	menu := tab(tasksScreen, "1 Tasks") + " " + tab(listScreen, "2 To review") + " " + tab(testScreen, "3 To test") + " " + tab(mineScreen, "4 My PRs")
 	if ready > 0 {
 		menu += green.Render(fmt.Sprintf(" ✓ %d ready to merge", ready))
 	}

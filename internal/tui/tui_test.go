@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/tasks"
 	"pr-reviewer/internal/totest"
 	"pr-reviewer/internal/uitest"
 )
@@ -94,7 +96,8 @@ esac
 	}
 	toTest := &totest.List{Me: "me", Tester: tester, Board: &totest.Board{Owner: "acme", Number: 12, Status: "Ready", Tested: "Deploy"}}
 	toTest.Seed([]github.Issue{{Repo: "acme/shop", Number: 9, Title: "Notice", Column: "Ready"}})
-	m = newModel(t.Context(), App{Agent: "Claude", PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer})
+	m = newModel(t.Context(), App{Agent: "Claude", Tasks: tasks.New(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer})
+	m.screen = listScreen // most tests start there
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	run(m, m.loadList(false))
 	run(m, m.loadMine(false))
@@ -131,7 +134,9 @@ func press(m *model, keys ...string) {
 			msg = tea.KeyPressMsg{Code: []rune(k)[0], Text: k}
 		}
 		_, cmd := m.Update(msg)
-		run(m, cmd)
+		if !m.tasks.input.Focused() { // else it only waits for the cursor to blink
+			run(m, cmd)
+		}
 	}
 }
 
@@ -152,7 +157,7 @@ func shows(t *testing.T, m *model, wants ...string) string {
 
 func TestList(t *testing.T) {
 	m, _ := newTestModel(t)
-	raw := shows(t, m, "1 To review", "2 My PRs", "✓ 1 ready to merge", "2 pull requests", "Fix cart", "Claude: 1 blocking", "Add search")
+	raw := shows(t, m, "1 Tasks", "2 To review", "4 My PRs", "✓ 1 ready to merge", "2 pull requests", "Fix cart", "Claude: 1 blocking", "Add search")
 	if strings.Contains(raw, "\x1b]52") {
 		t.Error("a PR title's escape sequence reached the terminal")
 	}
@@ -168,14 +173,14 @@ func TestList(t *testing.T) {
 
 func TestMine(t *testing.T) {
 	m, _ := newTestModel(t)
-	press(m, "tab")
+	press(m, "tab", "tab")
 	raw := ansi.Strip(shows(t, m, "✓ ready to merge", "needs 1 approval · checks running"))
 	if strings.Index(raw, "Done") > strings.Index(raw, "Waiting") {
 		t.Errorf("the PR that can merge should be first:\n%s", raw)
 	}
 	press(m, "j", "enter")
 	shows(t, m, "○ checks are running", "○ 0 of 1 approvals", "acme/shop#7")
-	press(m, "esc", "1")
+	press(m, "esc", "2")
 	shows(t, m, "Fix cart")
 }
 
@@ -265,14 +270,18 @@ func TestSmallScreen(t *testing.T) {
 		shows(t, m)
 		press(m, "esc", "d")
 		shows(t, m)
-		press(m, "esc", "esc", "2", "enter")
+		press(m, "esc", "esc", "4", "enter")
 		shows(t, m)
 		press(m, "esc", "3", "enter", "p")
 		shows(t, m)
 		press(m, "esc")
 		press(m, "?", "G")
 		shows(t, m)
-		press(m, "esc", "esc", "1")
+		press(m, "esc", "esc", "1", "n", "a", "b", "enter", "space")
+		shows(t, m)
+		press(m, "t", "n", "h", "enter", "space")
+		shows(t, m)
+		press(m, "t", "2")
 	}
 }
 
@@ -328,7 +337,7 @@ func TestStartTest(t *testing.T) {
 	shows(t, m, "Have Claude test acme/shop#9", "https://local.test")
 	press(m, "y")
 	shows(t, m, "the local stack doesn't answer")
-	press(m, "esc", "1", "enter", "u")
+	press(m, "esc", "2", "enter", "u")
 	shows(t, m, "Not tested yet", "acme/shop#1")
 	press(m, "esc")
 	shows(t, m, "First finding")
@@ -337,7 +346,7 @@ func TestStartTest(t *testing.T) {
 // Resolved conflicts wait for you: y pushes them, n drops them.
 func TestConflicts(t *testing.T) {
 	m, _ := newTestModel(t)
-	press(m, "2", "j", "enter")
+	press(m, "4", "j", "enter")
 	m.mine.items[1].MergeState = "DIRTY"
 	press(m, "c") // there is no clone here
 	shows(t, m, "c resolve conflicts", "c tries again")
@@ -367,7 +376,7 @@ func TestConflicts(t *testing.T) {
 // m asks first, never merges directly, and joins later if the PR can't merge.
 func TestMergeQueue(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "2", "enter", "m")
+	press(m, "4", "enter", "m")
 	shows(t, m, "no merge queue")
 	pr := &m.mine.items[0]
 	pr.HasQueue, pr.ID, pr.HeadSHA = true, "PR8", "abc"
@@ -382,7 +391,7 @@ func TestMergeQueue(t *testing.T) {
 		t.Errorf("gh calls:\n%s", got)
 	}
 	m, calls = newTestModel(t)
-	press(m, "2", "j", "enter")
+	press(m, "4", "j", "enter")
 	pr = &m.mine.items[1] // blocked
 	pr.HasQueue = true
 	press(m, "m")
@@ -410,7 +419,7 @@ func TestFailedChecksAreRed(t *testing.T) {
 
 func TestThreadsFix(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "2", "j", "enter", "a")
+	press(m, "4", "j", "enter", "a")
 	shows(t, m, "There are no unresolved threads.")
 	m.mine.items[1].Unresolved = 2
 	press(m, "a") // fails: there is no clone here
@@ -439,7 +448,7 @@ func TestThreadsFix(t *testing.T) {
 
 func TestChecksFix(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "2", "j", "enter", "f")
+	press(m, "4", "j", "enter", "f")
 	shows(t, m, "No check has failed.")
 	m.mine.items[1].Checks = "FAILURE"
 	press(m, "f")
@@ -487,7 +496,7 @@ func TestNewsNotifies(t *testing.T) {
 // Nothing is checked out before you confirm, nor over uncommitted work.
 func TestCheckoutAsks(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "1", "enter", "u", "b")
+	press(m, "2", "enter", "u", "b")
 	shows(t, m, "Check out the branch of acme/shop#1")
 	press(m, "n")
 	if strings.Contains(calls(), "checkout") {
@@ -514,5 +523,89 @@ func TestShortcutsInReadme(t *testing.T) {
 	}
 	m, _ := newTestModel(t)
 	press(m, "?")
-	shows(t, m, "Keyboard shortcuts", "switch between To review, My PRs and To test")
+	shows(t, m, "Keyboard shortcuts", "switch between Tasks, To review, To test and My PRs")
+}
+
+func TestTasks(t *testing.T) {
+	m, _ := newTestModel(t)
+	typed := func(text string) {
+		press(m, "n")
+		for _, r := range text {
+			press(m, string(r))
+		}
+		press(m, "enter")
+	}
+	press(m, "1")
+	shows(t, m, "To do", "0 of 3", "free slot", "Nothing waiting")
+	for _, title := range []string{"four", "third", "2nd q", "first 1"} { // q, t and 1 type
+		typed(title)
+	}
+	press(m, "g", "space")
+	shows(t, m, "1 of 3", "▌ first 1")
+	press(m, "l") // to Done, which is empty
+	press(m, "h", "h", "g", "space", "h", "g", "space", "h", "g", "space")
+	shows(t, m, "3 of 3", "doing is full (3 of 3)")
+	if c := m.Tasks.Column("todo"); len(c) != 1 || c[0].Title != "four" {
+		t.Errorf("to do: %+v", c)
+	}
+	press(m, "+", "space")
+	shows(t, m, "4 of 4")
+	press(m, "space")
+	shows(t, m, "3 of 4", "done "+time.Now().Format("2 Jan"))
+
+	id := m.Tasks.Column("done")[0].ID
+	m.Update(editedMsg{key: id, index: taskIndex, text: "Pay \x1b]52;c;aGk=\x07rent\ndue: 2020-02-01\n\nsee https://example.com/x"})
+	if raw := shows(t, m, "Pay rent", "see https://example.com/x"); strings.Contains(raw, "\x1b]52") {
+		t.Error("an escape sequence reached the terminal")
+	}
+	press(m, "H")
+	shows(t, m, "overdue, 1 Feb")
+	m.Update(editedMsg{key: id, index: taskIndex, text: ""})
+	shows(t, m, "needs a title")
+
+	press(m, "d")
+	shows(t, m, `Delete "Pay rent" for good?`)
+	press(m, "n")
+	shows(t, m, "Pay rent")
+	press(m, "d", "2") // any other key cancels, and does nothing else
+	shows(t, m, "Pay rent")
+	press(m, "d", "y")
+	if s := shows(t, m); strings.Contains(s, "Pay rent") {
+		t.Error("the task wasn't deleted")
+	}
+	press(m, "L", "D", "y")
+	if n := len(m.Tasks.Column("done")); n != 0 {
+		t.Errorf("%d finished tasks left", n)
+	}
+}
+
+// The selected card stays in view, however many there are.
+func TestManyTasks(t *testing.T) {
+	m, _ := newTestModel(t)
+	for i := range 30 {
+		m.Tasks.Add(fmt.Sprintf("task %02d", i))
+	}
+	press(m, "1", "G")
+	m.Update(tea.WindowSizeMsg{Width: 40, Height: 12}) // one column at a time
+	shows(t, m, "▌ task 00", "▸ To do")
+	press(m, "k", "k")
+	shows(t, m, "▌ task 02")
+	press(m, "g")
+	shows(t, m, "▌ task 29")
+}
+
+func TestHabits(t *testing.T) {
+	m, _ := newTestModel(t)
+	press(m, "1", "t")
+	shows(t, m, "No habits yet")
+	press(m, "n", "r", "u", "n", "enter")
+	shows(t, m, "0 of 1 done today", "▌ run", "no streak yet")
+	press(m, "space", "h", "space")
+	shows(t, m, "1 of 1 done today", "2 days in a row", "[✓]")
+	press(m, "space", "e", "s", "enter")
+	shows(t, m, "▌ runs", "1 day in a row")
+	press(m, "d", "y")
+	shows(t, m, "No habits yet")
+	press(m, "t")
+	shows(t, m, "To do")
 }

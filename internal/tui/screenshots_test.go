@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"html"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/review"
+	"pr-reviewer/internal/tasks"
 	"pr-reviewer/internal/totest"
 	"pr-reviewer/internal/uitest"
 )
@@ -58,12 +60,14 @@ func TestScreenshots(t *testing.T) {
 		}
 	}
 
+	shot("tasks", 20)
+	keys("2")
 	shot("to-review", 13)
 	keys("enter")
 	m.Update(reviewMsg{key: "acme/shop#412", rev: m.Reviewer.Stored("acme/shop#412")})
 	keys("S", "x")
 	shot("review", 31)
-	keys("esc", "esc", "2")
+	keys("esc", "esc", "4")
 	shot("my-prs", 14)
 
 	keys("j", "enter")
@@ -161,7 +165,20 @@ func demoModel(t *testing.T) *model {
 	toTest := &totest.List{Me: "sam", Tester: tester, Board: &totest.Board{Owner: "acme", Number: 12, Status: "Ready for testing", Tested: "Ready for deployment"}}
 	toTest.Seed([]github.Issue{{Repo: "acme/shop", Number: 388, Title: "Customers can have an order gift-wrapped", Column: "Ready for testing"}})
 
-	m := newModel(t.Context(), App{Agent: "Claude", PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: agent.LoadUsage(d)})
+	board := tasks.New(d)
+	card := func(text string, to tasks.Status) {
+		id := board.Add("x")
+		if err := errors.Join(board.Edit(id, text, now), board.Move(id, to, 0)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	card("Plan the checkout rework\n\nSplit it so that payment can ship first", "todo")
+	card("Ask Jonas about the voucher API\ndue: tomorrow", "todo")
+	card("Write the release notes\ndue: today", "doing")
+	card("Pick a delivery slot, #398\n\nhttps://github.com/acme/shop/pull/398", "doing")
+	card("Book the train to the offsite", "done")
+
+	m := newModel(t.Context(), App{Agent: "Claude", Tasks: board, PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: agent.LoadUsage(d)})
 	run(m, m.loadList(false))
 	run(m, m.loadMine(false))
 	run(m, m.loadBoard(false))
