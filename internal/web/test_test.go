@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"pr-reviewer/internal/db"
+	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/uitest"
 )
 
@@ -162,5 +163,22 @@ func TestParseBoard(t *testing.T) {
 	}
 	if _, err := ParseBoard("eversport/165", ""); err == nil {
 		t.Error("no status: want an error")
+	}
+}
+
+// An issue in test stays listed for its assignee only.
+func TestBoardToTest(t *testing.T) {
+	b := &Board{Status: "Ready for testing", InTest: "In Test"}
+	got := b.toTest([]github.Issue{
+		{Number: 1, Column: "Ready for testing"},
+		{Number: 2, Column: "In Test", Assignees: []string{"ana", "Me"}},
+		{Number: 3, Column: "In Test", Assignees: []string{"ana"}},
+		{Number: 4, Column: "In Test"},
+	}, "me")
+	if len(got) != 2 || got[0].Number != 1 || got[1].Number != 2 {
+		t.Errorf("got %+v", got)
+	}
+	if b.toTest(nil, "me") == nil {
+		t.Error("an empty board should count as loaded")
 	}
 }

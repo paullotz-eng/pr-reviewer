@@ -14,8 +14,8 @@ import (
 	"pr-reviewer/internal/github"
 )
 
-// The To test view: the issues in the team board's ready-to-test column in
-// the sidebar and, on an issue's page, its PRs and a UI test of every
+// The To test view: the issues in the team board's ready-to-test column, and
+// yours that are in test, in the sidebar and, on an issue's page, its PRs and a UI test of every
 // acceptance criterion on the local stack, ending in a comment for the issue.
 
 // Board is a column of a GitHub project board, like eversport's project 165,
@@ -24,6 +24,7 @@ type Board struct {
 	Owner  string
 	Number int
 	Status string
+	InTest string // column whose issues are listed too if assigned to you, "" = none
 }
 
 // ParseBoard reads "owner/number", like "eversport/165".
@@ -113,7 +114,11 @@ func (s *Server) boardIssues(ctx context.Context, refresh bool) ([]github.Issue,
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	fresh, err := github.BoardIssues(ctx, s.Board.Owner, s.Board.Number, s.Board.Status)
+	columns := []string{s.Board.Status}
+	if s.Board.InTest != "" {
+		columns = append(columns, s.Board.InTest)
+	}
+	fresh, err := github.BoardIssues(ctx, s.Board.Owner, s.Board.Number, columns...)
 	switch {
 	case err != nil && !cached:
 		return nil, err
@@ -121,13 +126,24 @@ func (s *Server) boardIssues(ctx context.Context, refresh bool) ([]github.Issue,
 		log.Printf("refreshing the board: %v", err)
 		return slices.Clone(issues), nil
 	}
-	if fresh == nil {
-		fresh = []github.Issue{}
-	}
+	fresh = s.Board.toTest(fresh, s.Me)
 	s.mu.Lock()
 	s.issues = fresh
 	s.mu.Unlock()
 	return slices.Clone(fresh), nil
+}
+
+// toTest keeps the issues ready to test, and those in test that are assigned
+// to me: starting a test moves an issue on, but its tester isn't done with it.
+func (b *Board) toTest(issues []github.Issue, me string) []github.Issue {
+	kept := []github.Issue{} // never nil: nil means not loaded yet
+	for _, is := range issues {
+		mine := slices.ContainsFunc(is.Assignees, func(a string) bool { return strings.EqualFold(a, me) })
+		if strings.EqualFold(is.Column, b.Status) || mine {
+			kept = append(kept, is)
+		}
+	}
+	return kept
 }
 
 // cachedIssue finds a listed issue, for the page header.

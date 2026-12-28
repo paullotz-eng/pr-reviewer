@@ -39,6 +39,7 @@ ui-test-notes = /path/to/ui-test-notes.md
 ui-test-team = /path/to/team-repo-with-openspec
 test-board = acme/12
 test-status = Ready for testing
+in-test-status = In Test
 ```
 
 - **Search:** typing filters the list (title, author, repo, number). Enter runs a
@@ -110,7 +111,8 @@ test-status = Ready for testing
 - **To test:** with `test-board = acme/12` and `test-status = Ready for testing`,
   the **To test** view lists the open issues in that Status column of the
   GitHub project board (`gh auth refresh -s read:project` once, so `gh` can
-  read boards). Opening one shows the PRs that reference it (`#n` or a link in
+  read boards). With `in-test-status = In Test`, issues in that column stay
+  listed if they are assigned to you. Opening one shows the PRs that reference it (`#n` or a link in
   their title or description) and whether the `-ui-test-dir` checkout has
   them. A PR merged into the default branch but not in the checkout blocks the
   test (pull first). An open PR that isn't checked out doesn't: what it builds

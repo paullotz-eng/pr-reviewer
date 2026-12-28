@@ -1,6 +1,6 @@
 {{/*
-  The To test view: the issues in the team board's ready-to-test column, and
-  on an issue's page, what a test covers and the UI test itself.
+  The To test view: the issues in the team board's ready-to-test column
+  and yours that are in test, and on an issue's page, what a test covers and the UI test itself.
 */}}
 
 
@@ -12,13 +12,14 @@
     <span class="repo" title="{{.Repo}}">{{repoName .Repo}}</span>
     <span>#{{.Number}}</span>
     {{- range .Assignees}}<span>@{{.}}</span>{{end}}
+    {{- if ne .Column $.Board.Status}}<span>{{.Column}}</span>{{end}}
   </div>
   {{- if .Status}}
   <div class="states"><span class="{{.StatusKind}}" title="Last UI test: click the issue to open it">{{.Status}}</span></div>
   {{- end}}
 </div>
 {{else -}}
-<p class="empty padded">No open issues in {{.Board.Status}} on board {{.Board.Owner}}/{{.Board.Number}}.</p>
+<p class="empty padded">No open issues in {{.Board.Status}}{{with .Board.InTest}}, and none of yours in {{.}},{{end}} on board {{.Board.Owner}}/{{.Board.Number}}.</p>
 {{- end}}
 {{- end}}
 

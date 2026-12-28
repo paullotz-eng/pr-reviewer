@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -18,6 +19,7 @@ type Issue struct {
 	State     string // OPEN or CLOSED
 	URL       string
 	Assignees []string
+	Column    string // its Status on the project board, "" if not read from one
 }
 
 // Key identifies the issue: "owner/name#12". Issues and PRs share their
@@ -50,19 +52,19 @@ func ViewIssue(ctx context.Context, repo string, n int) (*Issue, error) {
 	return is, nil
 }
 
-// BoardIssues returns the open issues in one Status column of a GitHub
+// BoardIssues returns the open issues in some Status columns of a GitHub
 // project board, such as "Ready for testing". Reading a board needs the gh token
 // to have the read:project scope.
-func BoardIssues(ctx context.Context, owner string, project int, status string) ([]Issue, error) {
+func BoardIssues(ctx context.Context, owner string, project int, columns ...string) ([]Issue, error) {
 	out, err := gh(ctx, nil, "project", "item-list", strconv.Itoa(project), "--owner", owner,
-		"--query", `is:issue is:open status:"`+status+`"`, "--limit", "300", "--format", "json")
+		"--query", `is:issue is:open status:"`+strings.Join(columns, `","`)+`"`, "--limit", "300", "--format", "json")
 	if err != nil {
 		return nil, err
 	}
-	return parseBoardItems(out, status)
+	return parseBoardItems(out, columns)
 }
 
-func parseBoardItems(out []byte, status string) ([]Issue, error) {
+func parseBoardItems(out []byte, columns []string) ([]Issue, error) {
 	var r struct {
 		Items []struct {
 			Status    string   `json:"status"`
@@ -82,12 +84,12 @@ func parseBoardItems(out []byte, status string) ([]Issue, error) {
 	var issues []Issue
 	for _, it := range r.Items {
 		// The query already filters; this keeps a filter GitHub ignored from listing the whole board.
-		if it.Content.Type != "Issue" || !strings.EqualFold(it.Status, status) {
+		if it.Content.Type != "Issue" || !slices.ContainsFunc(columns, func(c string) bool { return strings.EqualFold(it.Status, c) }) {
 			continue
 		}
 		issues = append(issues, Issue{
 			Repo: it.Content.Repository, Number: it.Content.Number, Title: it.Content.Title,
-			URL: it.Content.URL, State: "OPEN", Assignees: it.Assignees,
+			URL: it.Content.URL, State: "OPEN", Assignees: it.Assignees, Column: it.Status,
 		})
 	}
 	return issues, nil
