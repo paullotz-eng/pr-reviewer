@@ -37,6 +37,7 @@ type uiTestView struct {
 	Next     int
 	Reviewed int    // shots with a verdict
 	Comment  string // markdown, or what was posted
+	MoveTo   string // column posting can move the issue to, "" = none
 }
 
 // shotView is a screenshot in the carousel, with the check it belongs to.
@@ -104,6 +105,9 @@ func (s *Server) renderUITest(w http.ResponseWriter, pr prRef, startErr error, s
 	if res != nil && pr.Issue && !running {
 		v.Comment = or(res.Posted, res.Markdown())
 		v.Shots = shotViews(res)
+		if s.Board != nil {
+			v.MoveTo = s.Board.Tested
+		}
 		if n := len(v.Shots); n > 0 {
 			if shot < 0 || shot >= n {
 				shot = nextShot(v.Shots, autoShot)

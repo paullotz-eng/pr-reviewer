@@ -103,6 +103,31 @@ func TestShotFromPath(t *testing.T) {
 
 // Without screenshot verdicts, the comment keeps Claude's results; a table
 // cell can't break the table.
+func TestPassed(t *testing.T) {
+	result := func(ac, verdict string, missing ...string) *Result {
+		return &Result{
+			Checks:  []Check{{AC: "AC-1", Screenshots: []Shot{{File: "a.png", Verdict: verdict}}}},
+			Comment: &IssueComment{ACs: []ACResult{{AC: "AC-1", Result: ac}}, Missing: missing},
+		}
+	}
+	for name, c := range map[string]struct {
+		r    *Result
+		want bool
+	}{
+		"pass":             {result("pass", ""), true},
+		"fail":             {result("fail", ""), false},
+		"not run":          {result("not_run", ""), false},
+		"fail, approved":   {result("fail", "approved"), true},
+		"pass, rejected":   {result("pass", "rejected"), false},
+		"something absent": {result("pass", "approved", "#2 isn't merged"), false},
+		"no comment":       {&Result{}, false},
+	} {
+		if got := c.r.Passed(); got != c.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}
+
 func TestMarkdownWithoutVerdicts(t *testing.T) {
 	r := &Result{Comment: &IssueComment{Intro: "Tested.", ACs: []ACResult{
 		{AC: "AC-1", Title: "a | b", Result: "not_run", Value: "needs a\nterminal"},

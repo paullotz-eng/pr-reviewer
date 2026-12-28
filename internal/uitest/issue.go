@@ -236,30 +236,9 @@ func (r *Result) Markdown() string {
 	b.WriteString("| AC | Result |\n|---|---|\n")
 	checked, shots := 0, 0
 	for _, ac := range c.ACs {
-		result, value := ac.Result, ac.Value
-		approved, rejected, total := 0, []string{}, 0
-		for _, ch := range r.Checks {
-			if ch.AC != ac.AC {
-				continue
-			}
-			for _, sh := range ch.Screenshots {
-				total++
-				switch sh.Verdict {
-				case "approved":
-					approved++
-				case "rejected":
-					rejected = append(rejected, or(sh.Note, "not as expected in the screenshot"))
-				}
-			}
-		}
-		checked += approved + len(rejected)
+		result, value, judged, total := r.judge(ac)
+		checked += judged
 		shots += total
-		switch {
-		case len(rejected) > 0:
-			result, value = "fail", "checked by hand: "+strings.Join(rejected, "; ")
-		case total > 0 && approved == total:
-			result, value = "pass", value+" (checked by hand)"
-		}
 		mark := map[string]string{"pass": "✅", "fail": "❌"}[result]
 		if mark == "" {
 			mark = "not run:"
@@ -282,6 +261,46 @@ func (r *Result) Markdown() string {
 		fmt.Fprintf(&b, "\n### Note\n\n%s\n", s)
 	}
 	return b.String()
+}
+
+// judge is an AC's result and value with the developer's verdicts on the
+// screenshots of its checks, and how many of those have a verdict.
+func (r *Result) judge(ac ACResult) (result, value string, judged, total int) {
+	approved, rejected := 0, []string{}
+	for _, ch := range r.Checks {
+		if ch.AC != ac.AC {
+			continue
+		}
+		for _, sh := range ch.Screenshots {
+			total++
+			switch sh.Verdict {
+			case "approved":
+				approved++
+			case "rejected":
+				rejected = append(rejected, or(sh.Note, "not as expected in the screenshot"))
+			}
+		}
+	}
+	result, value = ac.Result, ac.Value
+	switch {
+	case len(rejected) > 0:
+		result, value = "fail", "checked by hand: "+strings.Join(rejected, "; ")
+	case total > 0 && approved == total:
+		result, value = "pass", value+" (checked by hand)"
+	}
+	return result, value, approved + len(rejected), total
+}
+
+// Passed reports whether the issue is done: every AC passes, with the
+// developer's verdicts, and nothing is missing.
+func (r *Result) Passed() bool {
+	if r.Comment == nil || len(r.Comment.ACs) == 0 || len(r.Comment.Missing) > 0 {
+		return false
+	}
+	return !slices.ContainsFunc(r.Comment.ACs, func(ac ACResult) bool {
+		result, _, _, _ := r.judge(ac)
+		return result != "pass"
+	})
 }
 
 // cell keeps text on one line of a markdown table.

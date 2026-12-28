@@ -34,6 +34,7 @@ type settings struct {
 	testBoard       string
 	testStatus      string
 	inTestStatus    string
+	testedStatus    string
 	slackChannels   string
 	slackTokenFile  string
 }
@@ -84,6 +85,8 @@ func parseSettings() settings {
 		`the board's Status column of issues to test, like "Ready for testing"`)
 	flag.StringVar(&s.inTestStatus, "in-test-status", "",
 		`the board's Status column of issues being tested, like "In Test": those assigned to you stay listed under "To test"`)
+	flag.StringVar(&s.testedStatus, "tested-status", "",
+		`the board's Status column to move an issue to when you post its passed test, like "Ready for deployment"`)
 	flag.StringVar(&s.slackChannels, "slack-channels", "",
 		"comma-separated Slack channel IDs (like C0123ABCD) to watch for PR links; linked PRs are reviewed automatically")
 	flag.StringVar(&s.slackTokenFile, "slack-token-file", filepath.Join(filepath.Dir(configPath()), "slack-token"),

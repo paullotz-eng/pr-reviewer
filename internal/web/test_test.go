@@ -182,3 +182,44 @@ func TestBoardToTest(t *testing.T) {
 		t.Error("an empty board should count as loaded")
 	}
 }
+
+// Posting moves the issue when the form asks for it; a failed move says the
+// comment is out.
+func TestIssueCommentMoves(t *testing.T) {
+	for _, tc := range []struct {
+		name, move, ghMove string
+		moved              bool
+		want               string
+	}{
+		{"moves", "1", "exit 0", true, "✓ posted"},
+		{"box not ticked", "", "exit 0", false, "✓ posted"},
+		{"missing scope", "1", "echo 'missing required scopes [project]' >&2; exit 1", false, "gh auth refresh -s project"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := newIssueTestServer(t)
+			s.Board = &Board{Owner: "acme", Number: 12, Status: "Ready", Tested: "Ready for deployment"}
+			s.issues = []github.Issue{{Repo: "acme/shop", Number: 7, Column: "Ready"}}
+			bin := t.TempDir()
+			calls := filepath.Join(bin, "calls")
+			script := "#!/bin/sh\necho \"$*\" >> '" + calls + "'\nif [ \"$1\" = project ]; then " + tc.ghMove + "; fi\ncat >/dev/null\necho https://github.com/c/1\n"
+			os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755)
+			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+			if body := serve(t, s, "GET", "/issue/acme/shop/7/uitest", nil); !strings.Contains(body, `value="1"> Move to Ready for deployment`) {
+				t.Errorf("a failed test should offer the move, not ticked:\n%s", body)
+			}
+			body := serve(t, s, "POST", "/issue/acme/shop/7/comment", url.Values{"comment": {"done"}, "move": {tc.move}})
+			if !strings.Contains(body, tc.want) || !strings.Contains(body, "✓ posted") {
+				t.Errorf("missing %q:\n%s", tc.want, body)
+			}
+			got, _ := os.ReadFile(calls)
+			edit := "project item-edit 12 --owner acme --url https://github.com/acme/shop/issues/7 --field Status --value Ready for deployment"
+			if strings.Contains(string(got), edit) != (tc.move != "") {
+				t.Errorf("gh calls:\n%s", got)
+			}
+			if (len(s.issues) == 0) != tc.moved {
+				t.Errorf("listed after: %+v", s.issues)
+			}
+		})
+	}
+}

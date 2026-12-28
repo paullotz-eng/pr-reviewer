@@ -210,6 +210,9 @@
     <textarea class="edit" name="comment" aria-label="Comment for the issue">{{$.Comment}}</textarea>
     <div class="actions">
       <button class="primary">Post on the issue</button>
+      {{- with $.MoveTo}}
+      <label title="Ticked by itself when every AC passes and nothing is missing"><input type="checkbox" name="move" value="1"{{if $.Result.Passed}} checked{{end}}> Move to {{.}}</label>
+      {{- end}}
       <button type="button" onclick="copyText(this, this.closest('form').querySelector('textarea'))">Copy</button>
       <span class="meta">Nothing is posted until you click. Drag the screenshots you want into the issue yourself.</span>
     </div>

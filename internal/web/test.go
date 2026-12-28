@@ -25,6 +25,7 @@ type Board struct {
 	Number int
 	Status string
 	InTest string // column whose issues are listed too if assigned to you, "" = none
+	Tested string // column to move an issue to when its test is posted, "" = don't
 }
 
 // ParseBoard reads "owner/number", like "eversport/165".
@@ -205,7 +206,7 @@ func (s *Server) handleIssuePlan(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleIssueComment posts the (possibly edited) comment of the last test
-// on the issue.
+// on the issue, then moves the issue on if the form asks for it.
 func (s *Server) handleIssueComment(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.uiTestRef(w, r)
 	if !ok {
@@ -230,12 +231,44 @@ func (s *Server) handleIssueComment(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			log.Printf("commented the UI test on %s: %s", ref.key(), url)
 			s.UITest.MarkCommented(ref.key(), body, url)
+			if r.FormValue("move") != "" && s.Board != nil && s.Board.Tested != "" {
+				err = s.moveTested(r.Context(), ref)
+				w.Header().Set("HX-Trigger", "board")
+			}
 		}
 	}
 	if err != nil {
 		log.Printf("comment on %s: %v", ref.key(), err)
 	}
 	s.renderUITest(w, ref, err, autoShot)
+}
+
+// moveTested moves an issue to the board's column for tested issues and
+// takes it off the list.
+func (s *Server) moveTested(ctx context.Context, ref prRef) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	b := s.Board
+	if err := github.MoveIssue(ctx, b.Owner, b.Number, ref.Repo, ref.Number, b.Tested); err != nil {
+		hint := ""
+		if strings.Contains(err.Error(), "scope") {
+			hint = " Run `gh auth refresh -s project` once, so gh can change boards."
+		}
+		return fmt.Errorf("the comment is posted, but the issue couldn't be moved to %s: move it on the board.%s (%w)", b.Tested, hint, err)
+	}
+	log.Printf("moved %s to %s", ref.key(), b.Tested)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.issues != nil { // a new slice: the old one may be in use
+		kept := []github.Issue{}
+		for _, is := range s.issues {
+			if is.Key() != ref.key() {
+				kept = append(kept, is)
+			}
+		}
+		s.issues = kept
+	}
+	return nil
 }
 
 // handleShotVerdict records your verdict on a screenshot of an issue's

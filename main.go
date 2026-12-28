@@ -126,7 +126,7 @@ func main() {
 		if board, err = web.ParseBoard(s.testBoard, s.testStatus); err != nil {
 			log.Fatalf("-test-board: %v", err)
 		}
-		board.InTest = s.inTestStatus
+		board.InTest, board.Tested = s.inTestStatus, s.testedStatus
 	}
 
 	server := &web.Server{

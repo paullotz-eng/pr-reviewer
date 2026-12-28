@@ -142,6 +142,14 @@ func IssuePRs(ctx context.Context, repo string, n int) ([]IssuePR, error) {
 	return prs, nil
 }
 
+// MoveIssue sets an issue's Status on a project board. It needs the gh token to
+// have the project scope: read:project only reads.
+func MoveIssue(ctx context.Context, owner string, project int, repo string, n int, column string) error {
+	_, err := gh(ctx, nil, "project", "item-edit", strconv.Itoa(project), "--owner", owner,
+		"--url", IssueURL(repo, n), "--field", "Status", "--value", column)
+	return err
+}
+
 // CommentIssue posts a comment on an issue and returns its URL.
 func CommentIssue(ctx context.Context, repo string, n int, body string) (string, error) {
 	out, err := gh(ctx, []byte(sign(body)), "issue", "comment", strconv.Itoa(n), "-R", repo, "--body-file", "-")

@@ -42,7 +42,7 @@
        hx-trigger="reload, every 60s [document.visibilityState === 'visible']"></div>
 
   {{- else if eq .View "test"}}
-  <div id="prs" hx-get="/test/issues" hx-trigger="load"><p class="empty padded">Loading…</p></div>
+  <div id="prs" hx-get="/test/issues" hx-trigger="load, board from:body"><p class="empty padded">Loading…</p></div>
   <div id="reload" hidden hx-get="/test/issues" hx-vals='{"refresh": "1"}' hx-target="#prs" hx-sync="#prs:replace"
        hx-trigger="reload, every 60s [document.visibilityState === 'visible']"></div>
 
