@@ -14,7 +14,7 @@ import (
 	"pr-reviewer/internal/tasks"
 )
 
-// Your tasks on a kanban board and, behind t, your habits.
+// Your tasks on a kanban board.
 
 // taskIndex is the "comment" editedMsg uses for a task.
 const taskIndex = -3
@@ -27,14 +27,8 @@ type tasksModel struct {
 	column  int    // the selected one
 	cursor  string // ID of the selected card
 
-	showHabits bool
-	habits     []tasks.Habit
-	habit      string // ID of the selected habit
-	daysAgo    int    // the selected day
-
-	input    textinput.Model // a new task or habit, or a habit's new name
-	renaming string          // ID of the habit whose name is typed
-	confirm  func()          // what y does
+	input   textinput.Model // a new task
+	confirm func()          // what y does
 }
 
 func newTasksModel() tasksModel {
@@ -48,16 +42,12 @@ func (m *model) loadTasks() {
 	for i, s := range tasks.Statuses {
 		t.columns[i] = m.Tasks.Column(s)
 	}
-	t.limit, t.habits = m.Tasks.Limit(), m.Tasks.Habits()
+	t.limit = m.Tasks.Limit()
 }
 
 // index is the selected card's position in its column; the first if it's gone.
 func (t *tasksModel) index() int {
 	return max(0, slices.IndexFunc(t.columns[t.column], func(c tasks.Card) bool { return c.ID == t.cursor }))
-}
-
-func (t *tasksModel) habitIndex() int {
-	return max(0, slices.IndexFunc(t.habits, func(h tasks.Habit) bool { return h.ID == t.habit }))
 }
 
 func (m *model) ask(question string, do func()) tea.Cmd {
@@ -78,21 +68,11 @@ func (m *model) tasksKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.tasksInput(k)
 	}
 	switch k.String() {
-	case "t":
-		t.showHabits = !t.showHabits
-		return nil
 	case "n":
 		t.input.Prompt, t.input.Placeholder = "New task: ", "enter adds it, esc cancels"
-		if t.showHabits {
-			t.input.Prompt = "New habit: "
-		}
 		t.input.SetValue("")
 		return t.input.Focus()
 	}
-	if t.showHabits {
-		return m.habitsKey(k)
-	}
-
 	switch k.String() {
 	case "h", "left":
 		t.column = max(0, t.column-1)
@@ -161,23 +141,11 @@ func (m *model) tasksInput(k tea.KeyPressMsg) tea.Cmd {
 	t := &m.tasks
 	switch k.String() {
 	case "esc":
-		t.renaming = ""
 		t.input.Blur()
 	case "enter":
-		id := t.renaming
-		t.renaming = ""
 		t.input.Blur()
-		text := oneLine(t.input.Value())
-		switch {
-		case text == "":
-		case id != "":
-			if err := m.Tasks.RenameHabit(id, text); err != nil {
-				m.fail(err)
-			}
-		case t.showHabits:
-			t.habit = m.Tasks.AddHabit(text)
-		default:
-			t.column, t.cursor = 0, m.Tasks.Add(text)
+		if title := oneLine(t.input.Value()); title != "" {
+			t.column, t.cursor = 0, m.Tasks.Add(title)
 		}
 	default:
 		var cmd tea.Cmd
@@ -201,11 +169,7 @@ func (m *model) gotTask(msg editedMsg) {
 func (m *model) tasksView() (head, body, keys string) {
 	t := &m.tasks
 	head = spread(m.width, m.menu(), faint.Render(m.usage()))
-	if t.showHabits {
-		body, keys = m.habitsView()
-		return head, body, keys
-	}
-	line := faint.Render("t habits")
+	line := "" // where you type a new task
 	if t.input.Focused() {
 		line = t.input.View()
 	}
@@ -329,100 +293,4 @@ func shortDay(day string) string {
 		return clean(day)
 	}
 	return d.Format("2 Jan")
-}
-
-func (m *model) habitsKey(k tea.KeyPressMsg) tea.Cmd {
-	t := &m.tasks
-	switch k.String() {
-	case "esc":
-		t.showHabits = false
-		return nil
-	case "h", "left":
-		t.daysAgo = min(t.daysAgo+1, 6)
-		return nil
-	case "l", "right":
-		t.daysAgo = max(0, t.daysAgo-1)
-		return nil
-	}
-	if len(t.habits) == 0 {
-		return nil
-	}
-	i := t.habitIndex()
-	h := t.habits[i]
-	t.habit = h.ID
-	switch k.String() {
-	case "space":
-		if err := m.Tasks.ToggleHabit(h.ID, tasks.Day(time.Now().AddDate(0, 0, -t.daysAgo))); err != nil {
-			m.fail(err)
-		}
-		return nil
-	case "enter", "e":
-		t.renaming, t.input.Prompt = h.ID, "Name: "
-		t.input.SetValue(h.Name)
-		t.input.CursorEnd()
-		return t.input.Focus()
-	case "d":
-		return m.ask(fmt.Sprintf("Delete the habit %q and its history for good?", oneLine(h.Name)), func() { m.Tasks.DeleteHabit(h.ID) })
-	}
-	t.habit = t.habits[move(k.String(), i, len(t.habits), 5)].ID
-	return nil
-}
-
-func (m *model) habitsView() (body, keys string) {
-	t, now := &m.tasks, time.Now()
-	done := 0
-	for _, h := range t.habits {
-		if slices.Contains(h.Days, tasks.Day(now)) {
-			done++
-		}
-	}
-	line := faint.Render(fmt.Sprintf("Habits · %d of %d done today · t tasks", done, len(t.habits)))
-	if t.input.Focused() {
-		line = t.input.View()
-	}
-	keys = "n new · space tick the day · h/l day · e rename · d delete · t tasks · tab next view · ? all keys · q quit"
-	if len(t.habits) == 0 {
-		return line + "\n\n" + faint.Render("No habits yet: n adds one. Start with one small thing."), keys
-	}
-
-	// The name, a week of five cells a day, and the streak.
-	name := max(8, min(40, m.width-2-7*5-16))
-	weekdays, dates := strings.Repeat(" ", name+2), strings.Repeat(" ", name+2)
-	for ago := 6; ago >= 0; ago-- {
-		d, style := now.AddDate(0, 0, -ago), faint
-		if ago == t.daysAgo {
-			style = blue.Bold(true)
-		}
-		weekdays += style.Render(fmt.Sprintf("%-5s", d.Format("Mon")))
-		dates += style.Render(fmt.Sprintf("%-5d", d.Day()))
-	}
-	lines := []string{line, "", weekdays, dates}
-	sel, rows := t.habitIndex(), max(1, m.bodyHeight()-len(lines))
-	top := scrollTo(0, sel, rows, len(t.habits))
-	for i := top; i < min(top+rows, len(t.habits)); i++ {
-		h := t.habits[i]
-		bar, title := "  ", ansi.Truncate(oneLine(h.Name), name-1, "…")
-		pad := strings.Repeat(" ", max(0, name-ansi.StringWidth(title)))
-		if i == sel {
-			bar, title = blue.Render("▌ "), bold.Render(title)
-		}
-		row := bar + title + pad
-		for ago := 6; ago >= 0; ago-- {
-			mark, style := " · ", faint
-			if slices.Contains(h.Days, tasks.Day(now.AddDate(0, 0, -ago))) {
-				mark, style = " ✓ ", green.Bold(true)
-			}
-			if i == sel && ago == t.daysAgo {
-				mark = "[" + strings.TrimSpace(mark) + "]"
-			}
-			row += style.Render(mark) + "  "
-		}
-		if n := h.Streak(now); n > 0 {
-			row += green.Render(plural(n, "day") + " in a row")
-		} else {
-			row += faint.Render("no streak yet")
-		}
-		lines = append(lines, row)
-	}
-	return strings.Join(lines, "\n"), keys
 }

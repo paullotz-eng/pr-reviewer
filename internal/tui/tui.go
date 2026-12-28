@@ -30,7 +30,7 @@ import (
 
 // App is what the terminal UI works on.
 type App struct {
-	Tasks    *tasks.Store // your own tasks and habits
+	Tasks    *tasks.Store // your own tasks
 	PRs      *prlist.List // to review
 	Mine     *prlist.Mine // your own
 	ToTest   *totest.List
@@ -51,7 +51,7 @@ type screen int
 
 const (
 	listScreen   screen = iota
-	tasksScreen         // your tasks and habits
+	tasksScreen         // your tasks
 	mineScreen          // your PRs
 	minePRScreen        // one of them: what it needs to merge, and its open threads
 	testScreen          // the issues to test

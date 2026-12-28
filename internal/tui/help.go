@@ -41,14 +41,6 @@ var shortcuts = []struct {
 		{"d", "delete the task (asks first)"},
 		{"D", "delete all finished tasks (asks first)"},
 		{"+ / -", "raise / lower the limit of tasks in Doing"},
-		{"t", "switch to your habits and back"},
-	}},
-	{"Habits", []shortcut{
-		{"n", "add a habit"},
-		{"space", "tick the day, or take the tick back"},
-		{"h / l, ← / →", "go to the day before / after, up to a week back"},
-		{"e", "rename it"},
-		{"d", "delete it with its history (asks first)"},
 	}},
 	{"To review", []shortcut{
 		{"/", "filter as you type; enter searches GitHub, esc clears"},

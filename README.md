@@ -4,7 +4,7 @@
 
 Terminal app with four views:
 
-- **Tasks:** your own to-dos on a kanban board, and your habits.
+- **Tasks:** your own to-dos on a kanban board.
 - **To review:** list open PRs, open one, Claude reviews it, edit the suggested
   [Conventional Comments](https://conventionalcomments.org), then post them one by
   one or submit them together as a GitHub review with a verdict.
@@ -67,17 +67,6 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 | `d` | delete the task (asks first) |
 | `D` | delete all finished tasks (asks first) |
 | `+ / -` | raise / lower the limit of tasks in Doing |
-| `t` | switch to your habits and back |
-
-**Habits**
-
-| Key | What it does |
-|---|---|
-| `n` | add a habit |
-| `space` | tick the day, or take the tick back |
-| `h / l, ← / →` | go to the day before / after, up to a week back |
-| `e` | rename it |
-| `d` | delete it with its history (asks first) |
 
 **To review**
 
@@ -198,9 +187,7 @@ The plan usage in the header is only known for Claude.
   that): when it is full, finish something before you start the next one.
 - **Editing:** a task opens in your editor. The first line is the title, `due:` takes
   a date like `2026-12-31`, `today` or `tomorrow`, and the rest are notes.
-- **Habits:** `t` shows them, with a week to tick and how many days in a row you
-  kept each one up.
-- They are only in the app's database on this machine: no account, and nothing is
+- Tasks are only in the app's database on this machine: no account, and nothing is
   sent anywhere.
 
 ## To review
@@ -409,7 +396,7 @@ internal/uitest/       testing a PR, or an issue with its PRs, in a browser on
                        your local stack, and the HTML report
 internal/prlist/       the PRs to review and your own, their filters, and whether
                        yours can merge
-internal/tasks/        your own tasks and habits
+internal/tasks/        your own tasks
 internal/totest/       the issues to test on the board, and posting a test's
                        comment (ticking ACs, moving the issue)
 internal/tui/          the terminal UI

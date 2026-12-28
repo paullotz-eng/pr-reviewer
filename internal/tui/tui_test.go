@@ -279,9 +279,7 @@ func TestSmallScreen(t *testing.T) {
 		shows(t, m)
 		press(m, "esc", "esc", "1", "n", "a", "b", "enter", "space")
 		shows(t, m)
-		press(m, "t", "n", "h", "enter", "space")
-		shows(t, m)
-		press(m, "t", "2")
+		press(m, "2")
 	}
 }
 
@@ -592,20 +590,4 @@ func TestManyTasks(t *testing.T) {
 	shows(t, m, "▌ task 02")
 	press(m, "g")
 	shows(t, m, "▌ task 29")
-}
-
-func TestHabits(t *testing.T) {
-	m, _ := newTestModel(t)
-	press(m, "1", "t")
-	shows(t, m, "No habits yet")
-	press(m, "n", "r", "u", "n", "enter")
-	shows(t, m, "0 of 1 done today", "▌ run", "no streak yet")
-	press(m, "space", "h", "space")
-	shows(t, m, "1 of 1 done today", "2 days in a row", "[✓]")
-	press(m, "space", "e", "s", "enter")
-	shows(t, m, "▌ runs", "1 day in a row")
-	press(m, "d", "y")
-	shows(t, m, "No habits yet")
-	press(m, "t")
-	shows(t, m, "To do")
 }

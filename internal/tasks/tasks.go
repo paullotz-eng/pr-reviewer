@@ -1,6 +1,6 @@
 // Package tasks keeps your own tasks, on a kanban board with a limit on what
-// you do at once, and your habits. Every change reads the database first, so
-// two open apps don't undo each other's changes.
+// you do at once. Every change reads the database first, so two open apps don't
+// undo each other's changes.
 package tasks
 
 import (
@@ -33,14 +33,6 @@ type Card struct {
 	Done     time.Time `json:"done,omitzero"` // when it was finished
 }
 
-// Habit is something to do every day.
-type Habit struct {
-	ID      string    `json:"id"`
-	Name    string    `json:"name"`
-	Days    []string  `json:"days"` // each Day it was done
-	Created time.Time `json:"created"`
-}
-
 type settings struct {
 	Limit int `json:"limit"` // cards in doing
 }
@@ -53,16 +45,15 @@ const (
 
 var errGone = errors.New("it was deleted meanwhile")
 
-// Store is the board and the habits.
+// Store is the board.
 type Store struct {
 	cards    *db.Table[Card]
-	habits   *db.Table[Habit]
 	settings *db.Table[settings]
 }
 
-// New returns the tasks and habits stored in d.
+// New returns the tasks stored in d.
 func New(d *db.DB) *Store {
-	return &Store{db.NewTable[Card](d, "tasks"), db.NewTable[Habit](d, "habits"), db.NewTable[settings](d, "settings")}
+	return &Store{db.NewTable[Card](d, "tasks"), db.NewTable[settings](d, "settings")}
 }
 
 // Column returns the cards of a column, top first.
@@ -180,65 +171,6 @@ func parseDue(s string, now time.Time) (string, error) {
 		return "", fmt.Errorf("the due date %q isn't like 2026-12-31, today or tomorrow: the old one was kept", s)
 	}
 	return s, nil
-}
-
-// Habits returns the habits, oldest first.
-func (s *Store) Habits() []Habit {
-	var habits []Habit
-	for _, h := range s.habits.All() {
-		habits = append(habits, *h)
-	}
-	slices.SortFunc(habits, func(a, b Habit) int { return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID)) })
-	return habits
-}
-
-// AddHabit returns the ID of the new habit.
-func (s *Store) AddHabit(name string) string {
-	h := Habit{ID: rand.Text(), Name: name, Created: time.Now()}
-	s.habits.Put(h.ID, &h)
-	return h.ID
-}
-
-// RenameHabit gives a habit another name.
-func (s *Store) RenameHabit(id, name string) error {
-	h := s.habits.Get(id)
-	if h == nil {
-		return errGone
-	}
-	h.Name = name
-	s.habits.Put(id, h)
-	return nil
-}
-
-// ToggleHabit ticks a day off, or takes the tick back.
-func (s *Store) ToggleHabit(id, day string) error {
-	h := s.habits.Get(id)
-	if h == nil {
-		return errGone
-	}
-	if i := slices.Index(h.Days, day); i >= 0 {
-		h.Days = slices.Delete(h.Days, i, i+1)
-	} else {
-		h.Days = append(h.Days, day)
-	}
-	s.habits.Put(id, h)
-	return nil
-}
-
-// DeleteHabit removes a habit and its history.
-func (s *Store) DeleteHabit(id string) { s.habits.Delete(id) }
-
-// Streak is how many days in a row it was done, up to now. A day that isn't
-// over yet doesn't break it.
-func (h Habit) Streak(now time.Time) int {
-	n, day := 0, now
-	if !slices.Contains(h.Days, Day(now)) {
-		day = now.AddDate(0, 0, -1)
-	}
-	for ; slices.Contains(h.Days, Day(day)); day = day.AddDate(0, 0, -1) {
-		n++
-	}
-	return n
 }
 
 // Day is a calendar day, like 2026-12-31.

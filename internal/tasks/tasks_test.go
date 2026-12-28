@@ -92,33 +92,3 @@ func TestEdit(t *testing.T) {
 	check("Just a title\nand notes", "", "Just a title", "", "and notes")
 	check(get().Text(), "", "Just a title", "", "and notes")
 }
-
-func TestHabits(t *testing.T) {
-	s := newStore(t)
-	id := s.AddHabit("Read")
-	s.AddHabit("Run")
-	now := time.Date(2026, 3, 30, 0, 30, 0, 0, time.Local) // around a clock change
-	for _, d := range []string{"2026-03-28", "2026-03-29", "2026-03-26"} {
-		s.ToggleHabit(id, d)
-	}
-	h := s.Habits()
-	if len(h) != 2 || h[0].Name != "Read" || h[0].Streak(now) != 2 || h[1].Streak(now) != 0 {
-		t.Errorf("habits: %+v", h)
-	}
-	s.ToggleHabit(id, "2026-03-30")
-	if n := s.Habits()[0].Streak(now); n != 3 {
-		t.Errorf("streak = %d, want 3", n)
-	}
-	if n := s.Habits()[0].Streak(now.AddDate(0, 0, 2)); n != 0 {
-		t.Errorf("after a missed day: %d, want 0", n)
-	}
-	s.ToggleHabit(id, "2026-03-29")
-	s.RenameHabit(id, "Read a book")
-	if h := s.Habits()[0]; h.Streak(now) != 1 || h.Name != "Read a book" {
-		t.Errorf("habit: %+v", h)
-	}
-	s.DeleteHabit(id)
-	if err := s.ToggleHabit(id, "2026-03-29"); err == nil || len(s.Habits()) != 1 {
-		t.Errorf("err = %v", err)
-	}
-}
