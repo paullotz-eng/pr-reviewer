@@ -183,7 +183,7 @@ func TestBoardToTest(t *testing.T) {
 	}
 }
 
-// Posting moves the issue when the form asks for it; a failed move says the
+// Posting ticks the passed ACs, and moves the issue when the form asks for it; a failed move says the
 // comment is out.
 func TestIssueCommentMoves(t *testing.T) {
 	for _, tc := range []struct {
@@ -201,7 +201,11 @@ func TestIssueCommentMoves(t *testing.T) {
 			s.issues = []github.Issue{{Repo: "acme/shop", Number: 7, Column: "Ready"}}
 			bin := t.TempDir()
 			calls := filepath.Join(bin, "calls")
-			script := "#!/bin/sh\necho \"$*\" >> '" + calls + "'\nif [ \"$1\" = project ]; then " + tc.ghMove + "; fi\ncat >/dev/null\necho https://github.com/c/1\n"
+			script := "#!/bin/sh\necho \"$*\" >> '" + calls + "'\nif [ \"$1\" = project ]; then " + tc.ghMove + "; fi\n" +
+				"if [ \"$2\" = view ]; then cat '" + bin + "/view.json'; exit; fi\n" +
+				"if [ \"$2\" = edit ]; then cat > '" + bin + "/body'; exit; fi\ncat >/dev/null\necho https://github.com/c/1\n"
+			view := `{"body": "- [ ] **AC-1.1** a\n- [ ] **AC-1.2** b"}`
+			os.WriteFile(filepath.Join(bin, "view.json"), []byte(view), 0o600)
 			os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755)
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 
@@ -211,6 +215,9 @@ func TestIssueCommentMoves(t *testing.T) {
 			body := serve(t, s, "POST", "/issue/acme/shop/7/comment", url.Values{"comment": {"done"}, "move": {tc.move}})
 			if !strings.Contains(body, tc.want) || !strings.Contains(body, "✓ posted") {
 				t.Errorf("missing %q:\n%s", tc.want, body)
+			}
+			if b, _ := os.ReadFile(filepath.Join(bin, "body")); string(b) != "- [x] **AC-1.1** a\n- [ ] **AC-1.2** b" {
+				t.Errorf("description after: %q", b)
 			}
 			got, _ := os.ReadFile(calls)
 			edit := "project item-edit 12 --owner acme --url https://github.com/acme/shop/issues/7 --field Status --value Ready for deployment"

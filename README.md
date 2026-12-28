@@ -130,11 +130,14 @@ tested-status = Ready for deployment
   comment for the issue, which the app writes in the team's format (AC table,
   Missing, Note): one rejected screenshot fails the AC with your note, all
   approved pass it, marked "checked by hand". Edit the comment last, then
-  **Post on the issue**. Nothing is posted before you click. With
+  **Post on the issue**. Nothing is posted before you click. Posting
+  also ticks the ACs that passed in the issue's description (`- [ ] **AC-1** …`,
+  once all its `AC-1.m` examples pass; nothing is unticked). With
   `tested-status = Ready for deployment`, posting also moves the issue to that
   column (`gh auth refresh -s project` once). The checkbox next to the button is
-  ticked when every AC passes and nothing is missing; change it as you like. Claude can't run commands here, so migrations a PR ships aren't run
-  for it: it names them when a check fails on them. The instructions are in
+  ticked when every AC passes and nothing is missing; change it as you
+  like. Claude can't run commands here, so migrations a PR ships aren't run for
+  it: it names them when a check fails on them. The instructions are in
   `internal/uitest/issue.md`.
 - **Plan usage:** the sidebar shows how much of your Claude 5-hour and weekly
   limits is left, as reported by the last `claude` call (hover for the reset

@@ -103,6 +103,30 @@ func TestShotFromPath(t *testing.T) {
 
 // Without screenshot verdicts, the comment keeps Claude's results; a table
 // cell can't break the table.
+func TestTickACs(t *testing.T) {
+	r := &Result{
+		Checks: []Check{{AC: "AC-3.1", Screenshots: []Shot{{File: "a.png", Verdict: "rejected"}}}},
+		Comment: &IssueComment{ACs: []ACResult{
+			{AC: "AC-1.1", Result: "pass"}, {AC: "AC-1.2", Result: "pass"},
+			{AC: "AC-2.1", Result: "pass"}, // AC-2.2 has no row
+			{AC: "AC-3.1", Result: "pass"}, // rejected by hand
+			{AC: "AC-4", Result: "pass"},
+			{AC: "AC-5", Result: "pass"}, {AC: "AC-5.1", Result: "not_run"},
+			{AC: "AC-10", Result: "pass"},
+		}},
+	}
+	body := "See AC-2.\r\n- [ ] **AC-1** one\r\n  - **AC-1.1 ✅ a**\r\n  - **AC-1.2 ❌ b** as in AC-2.2\r\n" +
+		"- [ ] **AC-2** two\n  - **AC-2.1 ✅ a**\n  - **AC-2.2 ✅ b**\n- [ ] **AC-3** three\n  - **AC-3.1 ✅ a**\n" +
+		"- [ ] AC-4 four\n- [ ] **AC-5** five\n- [x] **AC-6** six\n- [ ] **AC-7** (removed)\n- [ ] **AC-10** ten\n- [ ] no AC\n"
+	want := body
+	for _, ac := range []string{"**AC-1** one", "AC-4 four", "**AC-10** ten"} {
+		want = strings.Replace(want, "[ ] "+ac, "[x] "+ac, 1)
+	}
+	if got := r.TickACs(body); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestPassed(t *testing.T) {
 	result := func(ac, verdict string, missing ...string) *Result {
 		return &Result{

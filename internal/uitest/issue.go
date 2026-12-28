@@ -303,6 +303,59 @@ func (r *Result) Passed() bool {
 	})
 }
 
+var (
+	acID = regexp.MustCompile(`AC-\d+(?:\.\d+)*`)
+	// A list item that starts with an AC: "- [ ] **AC-1** ..." or, for an
+	// example, "- **AC-1.1 ✅ ...**". Groups: the box's content, the AC.
+	acItem = regexp.MustCompile(`(?m)^[ \t]*[-*] (?:\[([ xX])\] )?\**(AC-\d+(?:\.\d+)*)`)
+)
+
+// TickACs returns an issue's description with the boxes of the ACs that
+// passed ticked. An AC passes by its own row in the comment, or when every
+// example listed for it has a passing row; a row that didn't pass keeps it open.
+// Nothing is ever unticked.
+func (r *Result) TickACs(body string) string {
+	if r.Comment == nil {
+		return body
+	}
+	passed := map[string]bool{}
+	for _, ac := range r.Comment.ACs {
+		result, _, _, _ := r.judge(ac)
+		for _, id := range acID.FindAllString(ac.AC, -1) {
+			before, seen := passed[id]
+			passed[id] = result == "pass" && (before || !seen)
+		}
+	}
+	items := acItem.FindAllStringSubmatchIndex(body, -1)
+	done := func(id string) bool {
+		for other, ok := range passed {
+			if !ok && (other == id || strings.HasPrefix(other, id+".")) {
+				return false
+			}
+		}
+		if passed[id] {
+			return true
+		}
+		examples := 0
+		for _, m := range items {
+			if ex := body[m[4]:m[5]]; strings.HasPrefix(ex, id+".") {
+				if !passed[ex] {
+					return false
+				}
+				examples++
+			}
+		}
+		return examples > 0
+	}
+	b := []byte(body)
+	for _, m := range items {
+		if m[2] >= 0 && b[m[2]] == ' ' && done(body[m[4]:m[5]]) {
+			b[m[2]] = 'x'
+		}
+	}
+	return string(b)
+}
+
 // cell keeps text on one line of a markdown table.
 func cell(s string) string {
 	return strings.NewReplacer("|", "\\|", "\n", " ").Replace(strings.TrimSpace(s))

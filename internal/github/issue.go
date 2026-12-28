@@ -142,6 +142,12 @@ func IssuePRs(ctx context.Context, repo string, n int) ([]IssuePR, error) {
 	return prs, nil
 }
 
+// EditIssueBody replaces an issue's description.
+func EditIssueBody(ctx context.Context, repo string, n int, body string) error {
+	_, err := gh(ctx, []byte(body), "issue", "edit", strconv.Itoa(n), "-R", repo, "--body-file", "-")
+	return err
+}
+
 // MoveIssue sets an issue's Status on a project board. It needs the gh token to
 // have the project scope: read:project only reads.
 func MoveIssue(ctx context.Context, owner string, project int, repo string, n int, column string) error {

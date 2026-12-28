@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"pr-reviewer/internal/github"
+	"pr-reviewer/internal/uitest"
 )
 
 // The To test view: the issues in the team board's ready-to-test column, and
@@ -206,7 +207,8 @@ func (s *Server) handleIssuePlan(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleIssueComment posts the (possibly edited) comment of the last test
-// on the issue, then moves the issue on if the form asks for it.
+// on the issue, ticks the ACs that passed in its description, then moves the
+// issue on if the form asks for it.
 func (s *Server) handleIssueComment(w http.ResponseWriter, r *http.Request) {
 	ref, ok := s.uiTestRef(w, r)
 	if !ok {
@@ -231,8 +233,9 @@ func (s *Server) handleIssueComment(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			log.Printf("commented the UI test on %s: %s", ref.key(), url)
 			s.UITest.MarkCommented(ref.key(), body, url)
+			err = tickACs(r.Context(), ref, res)
 			if r.FormValue("move") != "" && s.Board != nil && s.Board.Tested != "" {
-				err = s.moveTested(r.Context(), ref)
+				err = errors.Join(err, s.moveTested(r.Context(), ref))
 				w.Header().Set("HX-Trigger", "board")
 			}
 		}
@@ -241,6 +244,24 @@ func (s *Server) handleIssueComment(w http.ResponseWriter, r *http.Request) {
 		log.Printf("comment on %s: %v", ref.key(), err)
 	}
 	s.renderUITest(w, ref, err, autoShot)
+}
+
+// tickACs ticks the ACs that passed in the issue's description, as it is now.
+func tickACs(ctx context.Context, ref prRef, res *uitest.Result) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	issue, err := github.ViewIssue(ctx, ref.Repo, ref.Number)
+	if err == nil {
+		body := res.TickACs(issue.Body)
+		if body == issue.Body {
+			return nil
+		}
+		err = github.EditIssueBody(ctx, ref.Repo, ref.Number, body)
+	}
+	if err != nil {
+		return fmt.Errorf("the comment is posted, but the ACs in the description couldn't be ticked: tick them on GitHub. (%w)", err)
+	}
+	return nil
 }
 
 // moveTested moves an issue to the board's column for tested issues and
