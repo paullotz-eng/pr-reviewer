@@ -9,9 +9,9 @@ import (
 )
 
 // Checkout puts the code to test into the checkout the local stack runs from:
-// a PR's branch, or for an issue the latest default branch. It returns what is
+// PR n's branch, or with latest the newest default branch. It returns what is
 // checked out now. It never touches uncommitted work: with any, it fails.
-func (t *Tester) Checkout(ctx context.Context, repo string, n int, issue bool) (string, error) {
+func (t *Tester) Checkout(ctx context.Context, repo string, n int, latest bool) (string, error) {
 	if err := t.ready(repo); err != nil {
 		return "", err
 	}
@@ -36,7 +36,7 @@ func (t *Tester) Checkout(ctx context.Context, repo string, n int, issue bool) (
 	if changed != "" {
 		return "", fmt.Errorf("%s has uncommitted changes, so nothing was checked out. Commit, stash or discard them first:\n%s", t.opts.Dir, changed)
 	}
-	if issue {
+	if latest {
 		base := t.defaultBranch(ctx)
 		for _, args := range [][]string{
 			{"fetch", "--quiet", "origin", base},

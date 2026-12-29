@@ -27,9 +27,9 @@ func TestCheckPRs(t *testing.T) {
 	}
 	has := func(sha string) bool { return sha == "in" }
 
-	got, blocked := checkPRs(prs, "master", "/code", has)
-	if blocked != "" {
-		t.Errorf("blocked: %s", blocked)
+	got, branch, blocked := checkPRs(prs, "master", "/code", has)
+	if blocked != "" || branch != 4 {
+		t.Errorf("branch %d, blocked: %s", branch, blocked)
 	}
 	want := []bool{true, true, true, false, false}
 	for i, p := range got {
@@ -38,8 +38,13 @@ func TestCheckPRs(t *testing.T) {
 		}
 	}
 
+	// With only open PRs that aren't checked out, every check would be "not run".
+	if _, branch, blocked = checkPRs(prs[3:], "master", "/code", has); branch != 4 || !strings.Contains(blocked, "b checks out #4") {
+		t.Errorf("nothing to test: branch %d, blocked %q", branch, blocked)
+	}
+
 	prs = append(prs, github.IssuePR{Number: 6, State: "MERGED", BaseRefName: "master", MergeCommit: merge("x")})
-	if _, blocked = checkPRs(prs, "master", "/code", has); !strings.Contains(blocked, "#6") || !strings.Contains(blocked, "pull master") {
+	if _, branch, blocked = checkPRs(prs, "master", "/code", has); branch != 0 || !strings.Contains(blocked, "#6") || !strings.Contains(blocked, "pull master") {
 		t.Errorf("a missing merge should block, got %q", blocked)
 	}
 }

@@ -333,8 +333,8 @@ The HTML report of that test:
   listed if they are assigned to you. Opening one shows the PRs that reference it (`#n` or a link in
   their title or description) and whether the `-ui-test-dir` checkout has
   them. A PR merged into the default branch but not in the checkout blocks the
-  test (pull first). An open PR that isn't checked out doesn't: what it builds
-  is reported as missing. `t` then runs the team's
+  test (pull first). An open PR that isn't checked out only does if the checkout
+  has none of the issue's PRs; else what it builds is reported as missing. `t` then runs the team's
   `/test-me` workflow without questions: every AC example, and with
   `-ui-test-team` pointing at the team repo, the scenarios of the issue's
   OpenSpec change (the one whose `proposal.md` links the issue) and the
@@ -349,8 +349,9 @@ The HTML report of that test:
   it: it names them when a check fails on them. The instructions are in
   `internal/uitest/issue.md`.
 - **Getting the code there:** `b` checks out what to test in `-ui-test-dir`: a PR's
-  branch, or for an issue the latest default branch. With uncommitted changes
-  there, it does nothing.
+  branch, or for an issue the branch of its open PR that isn't there yet (the newest
+  of several), else the latest default branch. With uncommitted changes there, it
+  does nothing.
 - **PRs:** with `-ui-test-url` and `-ui-test-dir`, PRs of the repo in
   `-ui-test-dir` can be tested: `u` on a PR, then `t`. Check the PR out there
   first (`gh pr checkout N`) and let the stack rebuild: the app refuses to start

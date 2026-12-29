@@ -27,6 +27,7 @@ type IssuePlan struct {
 	Head    string // the checkout's HEAD commit
 	Base    string // the repo's default branch, like master
 	Blocked string // what to do before the test can start ("" = it can)
+	Branch  int    // the open PR whose branch to check out for the test (0 = the default branch)
 }
 
 // PlanPR is one PR that mentions the issue, and whether the checkout has it.
@@ -37,7 +38,8 @@ type PlanPR struct {
 }
 
 // Plan returns what testing an issue covers. Blocked says why it can't start
-// yet: a closed issue, or merged PRs the checkout doesn't have.
+// yet: a closed issue, merged PRs the checkout doesn't have, or only open ones
+// it doesn't have.
 func (t *Tester) Plan(ctx context.Context, repo string, n int) (*IssuePlan, error) {
 	if !t.Supports(repo) {
 		return nil, fmt.Errorf("the local stack runs %s, not %s", t.repo, repo)
@@ -57,7 +59,7 @@ func (t *Tester) Plan(ctx context.Context, repo string, n int) (*IssuePlan, erro
 		Head:   strings.TrimSpace(string(head)),
 		Base:   t.defaultBranch(ctx),
 	}
-	p.PRs, p.Blocked = checkPRs(prs, p.Base, t.opts.Dir, func(sha string) bool { return t.contains(ctx, sha) })
+	p.PRs, p.Branch, p.Blocked = checkPRs(prs, p.Base, t.opts.Dir, func(sha string) bool { return t.contains(ctx, sha) })
 	if issue.State != "OPEN" {
 		p.Blocked = fmt.Sprintf("#%d is closed: a closed issue is regression-tested against the main spec (/ui-regression), not here", n)
 	}
@@ -66,9 +68,11 @@ func (t *Tester) Plan(ctx context.Context, repo string, n int) (*IssuePlan, erro
 
 // checkPRs says, for each PR, whether the checkout has it. A PR merged into
 // the default branch that the checkout lacks blocks the test: everything it
-// builds would fail. An open PR doesn't: its ACs are reported as missing.
-func checkPRs(prs []github.IssuePR, base, dir string, has func(sha string) bool) ([]PlanPR, string) {
-	var out []PlanPR
+// builds would fail. An open PR blocks it only if the checkout has none of the
+// PRs, so nothing could be tested; else its ACs are reported as missing.
+// branch is the open PR to check out, 0 = the default branch.
+func checkPRs(prs []github.IssuePR, base, dir string, has func(sha string) bool) (out []PlanPR, branch int, blocked string) {
+	found := false
 	var missing []string
 	for _, pr := range prs {
 		p := PlanPR{IssuePR: pr}
@@ -89,13 +93,20 @@ func checkPRs(prs []github.IssuePR, base, dir string, has func(sha string) bool)
 		default:
 			p.Status = "closed without merging"
 		}
+		if pr.State == "OPEN" && !p.Has {
+			branch = max(branch, pr.Number) // of stacked PRs, the last has the others
+		}
+		found = found || p.Has
 		out = append(out, p)
 	}
 	if len(missing) > 0 {
-		return out, fmt.Sprintf("%s doesn't contain %s yet. Check out and pull %s there, let the stack rebuild, then try again",
+		return out, 0, fmt.Sprintf("%s doesn't contain %s yet. Check out and pull %s there, let the stack rebuild, then try again",
 			dir, strings.Join(missing, ", "), base)
 	}
-	return out, ""
+	if branch > 0 && !found {
+		return out, branch, fmt.Sprintf("Nothing to test yet: %s has none of the issue's PRs. b checks out #%d, let the stack rebuild, then try again", dir, branch)
+	}
+	return out, branch, ""
 }
 
 // defaultBranch is the branch origin's HEAD points at, like master.

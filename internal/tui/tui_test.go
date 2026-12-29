@@ -511,6 +511,22 @@ func TestCheckoutAsks(t *testing.T) {
 	}
 }
 
+// For an issue whose PR is still open, b offers that PR's branch.
+func TestCheckoutIssue(t *testing.T) {
+	m, calls := newTestModel(t)
+	press(m, "4", "enter")
+	m.job.planLoading, m.job.plan = false, &uitest.IssuePlan{Branch: 5}
+	press(m, "b")
+	shows(t, m, "Check out the branch of acme/shop#5")
+	press(m, "y")
+	if !strings.Contains(calls(), "pr checkout 5") {
+		t.Errorf("gh calls:\n%s", calls())
+	}
+	m.job.planLoading, m.job.plan = false, &uitest.IssuePlan{}
+	press(m, "b")
+	shows(t, m, "Check out the latest default branch")
+}
+
 // README.md lists the same shortcuts as the help screen.
 func TestShortcutsInReadme(t *testing.T) {
 	b, err := os.ReadFile("../../README.md")

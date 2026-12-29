@@ -57,6 +57,7 @@ type jobModel struct {
 	starting bool // checking whether the test can start
 	posting  bool
 	checking bool // checking out the code to test
+	branch   int  // the PR to check out, 0 = the default branch
 	err      error
 
 	prompt testPrompt
@@ -325,7 +326,15 @@ func (m *model) jobKey(k tea.KeyPressMsg) tea.Cmd {
 			m.fail(errors.New("UI tests are off for this repo: see ui-test-url and ui-test-dir in the config"))
 		case m.testing != "":
 			m.status = m.testing + " is being tested on this checkout."
+		case j.planLoading && j.plan == nil:
+			m.status = "Still looking up the issue's PRs."
 		case !j.checking && !j.starting:
+			j.branch = 0
+			if !j.issue {
+				j.branch = j.n
+			} else if j.plan != nil {
+				j.branch = j.plan.Branch
+			}
 			j.prompt = checkoutPrompt
 		}
 	case "x":
@@ -389,10 +398,11 @@ func (m *model) jobPromptKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 	case checkoutPrompt:
 		j.prompt, j.checking, j.err, j.scroll = noTestPrompt, true, nil, 0
+		branch := j.branch
 		return func() tea.Msg {
 			ctx, cancel := context.WithTimeout(m.ctx, 3*time.Minute)
 			defer cancel()
-			now, err := m.Tester.Checkout(ctx, j.repo, j.n, j.issue)
+			now, err := m.Tester.Checkout(ctx, j.repo, branch, branch == 0)
 			return checkedOutMsg{j.key(), now, err}
 		}
 	case stopPrompt:
@@ -588,9 +598,9 @@ func (m *model) jobPromptView(j *jobModel) []string {
 		}
 		s = wrap(s+".", m.width) + "\n" + yellow.Render("y start · n cancel")
 	case checkoutPrompt:
-		what := "the branch of " + j.key()
-		if j.issue {
-			what = "the latest default branch"
+		what := "the latest default branch"
+		if j.branch > 0 {
+			what = "the branch of " + github.Key(j.repo, j.branch)
 		}
 		s = wrap("Check out "+what+" in "+m.Tester.Dir()+"? With uncommitted changes there it does nothing.", m.width) + "\n" + yellow.Render("y check out · n cancel")
 	case stopPrompt:
