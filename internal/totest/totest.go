@@ -26,6 +26,43 @@ type Board struct {
 	Status string
 	InTest string // column whose issues are listed too if assigned to you, "" = none
 	Tested string // column to move an issue to when its test is posted, "" = don't
+
+	Todo  string // column of the issues to start next, "" = don't list them
+	Doing string // column of the issues being worked on
+	Limit int    // how many issues may be in Doing at once, 0 = no limit
+}
+
+// next returns the issues you can start, yours first, and how many you are
+// working on already. There are none while Doing is full. An issue in Doing
+// that nobody is assigned to, such as an epic, takes no room.
+func (b *Board) next(issues []github.Issue, me string) (start []github.Issue, busy int) {
+	doing := 0
+	var free []github.Issue
+	for _, is := range issues {
+		mine := assigned(is, me)
+		switch {
+		case strings.EqualFold(is.Column, b.Doing):
+			if len(is.Assignees) > 0 {
+				doing++
+			}
+			if mine {
+				busy++
+			}
+		case !strings.EqualFold(is.Column, b.Todo):
+		case mine:
+			start = append(start, is)
+		case len(is.Assignees) == 0:
+			free = append(free, is)
+		}
+	}
+	if b.Limit > 0 && doing >= b.Limit {
+		return nil, busy
+	}
+	return append(start, free...), busy
+}
+
+func assigned(is github.Issue, me string) bool {
+	return me != "" && slices.ContainsFunc(is.Assignees, func(a string) bool { return strings.EqualFold(a, me) })
 }
 
 // ParseBoard reads "owner/number", like "acme/12".
@@ -46,8 +83,8 @@ func ParseBoard(s, status string) (*Board, error) {
 func (b *Board) toTest(issues []github.Issue, me string) []github.Issue {
 	kept := []github.Issue{} // never nil: nil means not loaded yet
 	for _, is := range issues {
-		mine := slices.ContainsFunc(is.Assignees, func(a string) bool { return strings.EqualFold(a, me) })
-		if strings.EqualFold(is.Column, b.Status) || mine {
+		inTest := b.InTest != "" && strings.EqualFold(is.Column, b.InTest)
+		if strings.EqualFold(is.Column, b.Status) || inTest && assigned(is, me) {
 			kept = append(kept, is)
 		}
 	}
@@ -69,6 +106,8 @@ type List struct {
 
 	mu     sync.Mutex
 	issues []github.Issue // nil = not loaded yet
+	start  []github.Issue // what you can start
+	busy   int            // how many issues you are working on
 }
 
 // Seed fills the cache, so tests don't call GitHub.
@@ -76,6 +115,24 @@ func (l *List) Seed(issues []github.Issue) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.issues = issues
+}
+
+// Next returns the issues you can start, as of the last Load, and how many you
+// are working on already.
+func (l *List) Next() (start []github.Issue, busy int) {
+	if l == nil {
+		return nil, 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.start), l.busy
+}
+
+// SeedNext fills what Next returns, so tests don't call GitHub.
+func (l *List) SeedNext(start []github.Issue, busy int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.start, l.busy = start, busy
 }
 
 // Load returns the issues to test: from the cache unless refresh is set. If a
@@ -110,8 +167,10 @@ func (l *List) list(ctx context.Context, refresh bool) ([]github.Issue, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	columns := []string{l.Board.Status}
-	if l.Board.InTest != "" {
-		columns = append(columns, l.Board.InTest)
+	for _, c := range []string{l.Board.InTest, l.Board.Todo, l.Board.Doing} {
+		if c != "" {
+			columns = append(columns, c)
+		}
 	}
 	fresh, err := github.BoardIssues(ctx, l.Board.Owner, l.Board.Number, columns...)
 	switch {
@@ -120,6 +179,9 @@ func (l *List) list(ctx context.Context, refresh bool) ([]github.Issue, error) {
 	case err != nil:
 		log.Printf("refreshing the board: %v", err)
 		return slices.Clone(issues), nil
+	}
+	if l.Board.Todo != "" {
+		l.SeedNext(l.Board.next(fresh, l.Me))
 	}
 	fresh = l.Board.toTest(fresh, l.Me)
 	if err := github.AddSolvers(ctx, fresh); err != nil { // the list is still useful without

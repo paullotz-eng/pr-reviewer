@@ -32,6 +32,7 @@ type nextModel struct {
 // were left out. The hidden ones are at the end if you asked to see them.
 func (m *model) next() (items []queue.Item, hidden, old int) {
 	s := queue.Sources{Mine: m.mine.items, Dropped: m.queue.dropped, Reviews: m.list.waiting, Issues: m.test.items}
+	s.Start, s.Busy = m.ToTest.Next()
 	if m.ShowTasks {
 		s.Todo, s.Doing, s.Limit = m.tasks.columns[0], m.tasks.columns[1], m.tasks.limit
 	}
@@ -124,6 +125,8 @@ func (m *model) nextKey(k tea.KeyPressMsg) tea.Cmd {
 			return m.openPR(it.Review.PR)
 		case it.Issue != nil:
 			return m.openIssue(it.Issue.Issue)
+		case it.Start != nil:
+			return openBrowser(it.Start.URL)
 		}
 		m.screen = tasksScreen
 		m.tasks.column, m.tasks.cursor = slices.Index(tasks.Statuses, it.Task.Status), it.Task.ID
@@ -142,6 +145,8 @@ func itemURL(i queue.Item) string {
 		return i.Review.URL
 	case i.Issue != nil:
 		return i.Issue.URL
+	case i.Start != nil:
+		return i.Start.URL
 	}
 	return taskURL(*i.Task)
 }
@@ -229,6 +234,8 @@ func (m *model) nextItem(it queue.Item, selected bool) string {
 		}
 	case queue.Test:
 		style = purple
+	case queue.Start:
+		style = blue
 	}
 	until := m.queue.hidden.Until(it)
 	if until != "" && !selected {
@@ -311,6 +318,9 @@ func (m *model) selection() (title string, link tasks.Link, ok bool) {
 			return pr(it.Review.PR)
 		case it.Issue != nil:
 			return issue(it.Issue.Repo, it.Issue.Number, it.Issue.Title, it.Issue.URL)
+		case it.Start != nil:
+			m.status = "It is on the team's board already."
+			return "", tasks.Link{}, false
 		}
 		m.status = "It is a task already."
 	case listScreen:

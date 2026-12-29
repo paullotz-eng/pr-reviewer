@@ -36,6 +36,9 @@ type settings struct {
 	testStatus      string
 	inTestStatus    string
 	testedStatus    string
+	todoStatus      string
+	doingStatus     string
+	doingLimit      int
 	slackChannels   string
 	slackTokenFile  string
 	circleTokenFile string
@@ -89,6 +92,12 @@ func parseSettings() settings {
 		`the board's Status column of issues being tested, like "In Test": those assigned to you stay listed under "To test"`)
 	flag.StringVar(&s.testedStatus, "tested-status", "",
 		`the board's Status column to move an issue to when you post its passed test, like "Ready for deployment"`)
+	flag.StringVar(&s.todoStatus, "todo-status", "",
+		`the board's Status column of issues to start next, like "To do": those free or yours are in the queue`)
+	flag.StringVar(&s.doingStatus, "in-progress-status", "",
+		`the board's Status column of issues being worked on, like "In Progress"`)
+	flag.IntVar(&s.doingLimit, "in-progress-limit", 0,
+		"how many assigned issues may be in -in-progress-status before the queue offers none to start, 0 = no limit")
 	flag.StringVar(&s.slackChannels, "slack-channels", "",
 		"comma-separated Slack channel IDs (like C0123ABCD) to watch for PR links; linked PRs are reviewed automatically")
 	flag.StringVar(&s.slackTokenFile, "slack-token-file", filepath.Join(filepath.Dir(configPath()), "slack-token"),

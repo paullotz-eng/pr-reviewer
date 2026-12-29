@@ -177,6 +177,9 @@ test-board = acme/12
 test-status = Ready for testing
 in-test-status = In Test
 tested-status = Ready for deployment
+todo-status = To do
+in-progress-status = In Progress
+in-progress-limit = 3
 ```
 
 ## Other agents
@@ -210,9 +213,15 @@ Within a rank, the PR that is open longest comes first:
 6. Your team's PRs that someone reviewed, but that aren't approved yet
 7. Other PRs that nobody reviewed yet, or where your approval was dismissed
 8. Issues to test that someone else solved
-9. Other PRs that someone reviewed already
-10. PRs that don't need you to merge: they have their approvals, or got new commits
+9. Issues to start, if you have none in progress
+10. Other PRs that someone reviewed already
+11. PRs that don't need you to merge: they have their approvals, or got new commits
     since you approved
+12. Issues to start, if you have one in progress already
+
+Issues to start are those in the board's `todo-status` column that are yours or
+nobody's. They are only there while fewer than `in-progress-limit` assigned issues are
+in `in-progress-status`. Enter opens them on GitHub.
 
 Reviews by bots and by the author don't count. If GitHub doesn't say who reviewed a
 PR, it ranks as not reviewed.

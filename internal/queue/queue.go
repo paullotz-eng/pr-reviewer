@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"pr-reviewer/internal/db"
+	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
 	"pr-reviewer/internal/tasks"
 	"pr-reviewer/internal/totest"
@@ -30,19 +31,22 @@ const (
 	Due                       // tasks due today or before
 	Doing                     // tasks you started
 	Test                      // issues to test that someone else solved
+	Start                     // issues to start, while you work on none and the board has room
 	OtherReviewed             // anyone else's PR that others reviewed
 	Approved                  // PRs that don't need your review to merge
 	StartNew                  // the next task, while there is room for one
+	StartMore                 // issues to start while you already work on one
 )
 
-// Item is a line of the queue. One of Mine, Review, Issue and Task is set.
+// Item is a line of the queue. One of Mine, Review, Issue, Start and Task is set.
 type Item struct {
 	Rank   Rank
 	Title  string
 	Why    string
 	Mine   *prlist.MineItem
 	Review *prlist.Item
-	Issue  *totest.Item
+	Issue  *totest.Item  // to test
+	Start  *github.Issue // to work on
 	Task   *tasks.Card
 }
 
@@ -55,6 +59,8 @@ func (i Item) Ref() string {
 		return i.Review.Key()
 	case i.Issue != nil:
 		return i.Issue.Key()
+	case i.Start != nil:
+		return i.Start.Key()
 	case i.Task != nil:
 		return i.Task.Ref
 	}
@@ -82,6 +88,9 @@ func (i Item) ID() string {
 		}
 		return id + " " + reason
 	}
+	if i.Start != nil { // whether you are busy is no reason to come back
+		return id + " start"
+	}
 	return fmt.Sprintf("%s %d", id, i.Rank)
 }
 
@@ -91,6 +100,8 @@ type Sources struct {
 	Dropped map[string]bool // your PRs that the merge queue threw out
 	Reviews []prlist.Item
 	Issues  []totest.Item
+	Start   []github.Issue // issues there is room to start
+	Busy    int            // issues you are working on
 	Todo    []tasks.Card
 	Doing   []tasks.Card
 	Limit   int // tasks in doing
@@ -143,6 +154,13 @@ func Build(s Sources, now time.Time) (items []Item, old int) {
 		if is.StatusKind != "posted" && !is.Mine {
 			items = append(items, Item{Rank: Test, Title: is.Title, Why: "to test", Issue: &is})
 		}
+	}
+	for _, is := range s.Start {
+		rank, why := Start, "to start"
+		if s.Busy > 0 {
+			rank, why = StartMore, fmt.Sprintf("to start, but you have %d in progress", s.Busy)
+		}
+		items = append(items, Item{Rank: rank, Title: is.Title, Why: why, Start: &is})
 	}
 	if len(s.Doing) < s.Limit {
 		if i := slices.IndexFunc(s.Todo, func(c tasks.Card) bool { return !due(c) }); i >= 0 {

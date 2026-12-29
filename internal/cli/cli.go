@@ -295,7 +295,8 @@ func (a App) queueItems(ctx context.Context) ([]queue.Item, error) {
 	if a.ToTest.Board != nil {
 		issues, err3 = a.issues(ctx)
 	}
-	items, _ := queue.Build(queue.Sources{Mine: own, Reviews: reviews, Issues: issues}, time.Now())
+	start, busy := a.ToTest.Next()
+	items, _ := queue.Build(queue.Sources{Mine: own, Reviews: reviews, Issues: issues, Start: start, Busy: busy}, time.Now())
 	return items, errors.Join(err1, err2, err3)
 }
 
@@ -324,6 +325,8 @@ func (a App) queue(ctx context.Context, onlyHidden bool) (any, error) {
 			l = reviewLine(*i.Review)
 		case i.Issue != nil:
 			l = issueLine(*i.Issue)
+		case i.Start != nil:
+			l = issueLine(totest.Item{Issue: *i.Start})
 		}
 		l.ID, l.Why, l.Hidden = i.ID(), i.Why, until
 		out = append(out, l)

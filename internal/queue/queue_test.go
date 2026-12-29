@@ -106,6 +106,15 @@ next: next up
 	if got := list(); strings.Contains(got, "next up") {
 		t.Error("doing is full: no new task should start")
 	}
+
+	s.Start = []github.Issue{{Repo: "a/b", Number: 40, Title: "todo"}}
+	if got := list(); !strings.Contains(got, "issue: to test\ntodo: to start\nreviewed by one") {
+		t.Errorf("free: starting comes after testing:\n%s", got)
+	}
+	s.Busy = 1
+	if got := list(); !strings.HasSuffix(got, "\ntodo: to start, but you have 1 in progress\n") {
+		t.Errorf("busy: starting comes last:\n%s", got)
+	}
 }
 
 // Someone else's review moves a PR down, but doesn't bring it back.

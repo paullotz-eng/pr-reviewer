@@ -676,6 +676,14 @@ func TestQueue(t *testing.T) {
 		t.Errorf("both are back:\n%s", raw)
 	}
 
+	// Issues on the board that you can start.
+	m.ToTest.SeedNext([]github.Issue{{Repo: "acme/shop", Number: 50, Title: "Gift cards"}}, 1)
+	press(m, "G")
+	shows(t, m, "5 things for you", "▌ Gift cards", "to start, but you have 1 in progress · shop #50")
+	press(m, "T")
+	shows(t, m, "on the team's board already")
+	m.ToTest.SeedNext(nil, 0)
+
 	// A filter in To review doesn't change the queue.
 	press(m, "3", "t", "1")
 	shows(t, m, "Add search")

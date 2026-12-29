@@ -110,6 +110,7 @@ func main() {
 			return
 		}
 		board.InTest, board.Tested = s.inTestStatus, s.testedStatus
+		board.Todo, board.Doing, board.Limit = s.todoStatus, s.doingStatus, s.doingLimit
 	}
 
 	toTest := &totest.List{Board: board, Tester: tester}
