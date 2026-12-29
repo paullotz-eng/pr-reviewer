@@ -3,6 +3,7 @@ package uitest
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -26,7 +27,8 @@ type IssuePlan struct {
 	Change  string // the issue's OpenSpec change folder ("" = none found)
 	Head    string // the checkout's HEAD commit
 	Base    string // the repo's default branch, like master
-	Blocked string // what to do before the test can start ("" = it can)
+	Blocked string // why it can't be tested at all ("" = it can)
+	Lacks   string // why the checkout can't be tested as it is ("" = it can)
 	Branch  int    // the open PR whose branch to check out for the test (0 = the default branch)
 }
 
@@ -37,9 +39,11 @@ type PlanPR struct {
 	Has    bool   // the checkout contains it, so its ACs can be tested
 }
 
-// Plan returns what testing an issue covers. Blocked says why it can't start
-// yet: a closed issue, merged PRs the checkout doesn't have, or only open ones
-// it doesn't have.
+// Switch reports whether the test starts with a checkout: of Branch, or else of
+// the default branch.
+func (p *IssuePlan) Switch() bool { return p.Blocked == "" && (p.Branch > 0 || p.Lacks != "") }
+
+// Plan returns what testing an issue covers, and whether the checkout has it.
 func (t *Tester) Plan(ctx context.Context, repo string, n int) (*IssuePlan, error) {
 	if !t.Supports(repo) {
 		return nil, fmt.Errorf("the local stack runs %s, not %s", t.repo, repo)
@@ -59,7 +63,7 @@ func (t *Tester) Plan(ctx context.Context, repo string, n int) (*IssuePlan, erro
 		Head:   strings.TrimSpace(string(head)),
 		Base:   t.defaultBranch(ctx),
 	}
-	p.PRs, p.Branch, p.Blocked = checkPRs(prs, p.Base, t.opts.Dir, func(sha string) bool { return t.contains(ctx, sha) })
+	p.PRs, p.Branch, p.Lacks = checkPRs(prs, p.Base, t.opts.Dir, func(sha string) bool { return t.contains(ctx, sha) })
 	if issue.State != "OPEN" {
 		p.Blocked = fmt.Sprintf("#%d is closed: a closed issue is regression-tested against the main spec (/ui-regression), not here", n)
 	}
@@ -67,11 +71,11 @@ func (t *Tester) Plan(ctx context.Context, repo string, n int) (*IssuePlan, erro
 }
 
 // checkPRs says, for each PR, whether the checkout has it. A PR merged into
-// the default branch that the checkout lacks blocks the test: everything it
-// builds would fail. An open PR blocks it only if the checkout has none of the
+// the default branch that the checkout lacks rules the test out: everything it
+// builds would fail. An open PR does so only if the checkout has none of the
 // PRs, so nothing could be tested; else its ACs are reported as missing.
 // branch is the open PR to check out, 0 = the default branch.
-func checkPRs(prs []github.IssuePR, base, dir string, has func(sha string) bool) (out []PlanPR, branch int, blocked string) {
+func checkPRs(prs []github.IssuePR, base, dir string, has func(sha string) bool) (out []PlanPR, branch int, lacks string) {
 	found := false
 	var missing []string
 	for _, pr := range prs {
@@ -89,7 +93,7 @@ func checkPRs(prs []github.IssuePR, base, dir string, has func(sha string) bool)
 		case pr.State == "OPEN" && has(pr.HeadRefOid):
 			p.Has, p.Status = true, "open, its branch is checked out"
 		case pr.State == "OPEN":
-			p.Status = "open, not in the checkout: what it builds counts as missing"
+			p.Status = "open, not in the checkout"
 		default:
 			p.Status = "closed without merging"
 		}
@@ -100,11 +104,10 @@ func checkPRs(prs []github.IssuePR, base, dir string, has func(sha string) bool)
 		out = append(out, p)
 	}
 	if len(missing) > 0 {
-		return out, 0, fmt.Sprintf("%s doesn't contain %s yet. Check out and pull %s there, let the stack rebuild, then try again",
-			dir, strings.Join(missing, ", "), base)
+		return out, branch, fmt.Sprintf("%s doesn't contain %s", dir, strings.Join(missing, ", "))
 	}
 	if branch > 0 && !found {
-		return out, branch, fmt.Sprintf("Nothing to test yet: %s has none of the issue's PRs. b checks out #%d, let the stack rebuild, then try again", dir, branch)
+		return out, branch, fmt.Sprintf("%s has none of the issue's PRs", dir)
 	}
 	return out, branch, ""
 }
@@ -136,8 +139,34 @@ func findChange(team string, n int) string {
 	return ""
 }
 
-// StartIssue checks that the issue can be tested on the local stack, then
-// tests it in the background. The error says what to do before trying again.
+// getCode checks out what the issue's test needs, and returns the plan for it.
+func (t *Tester) getCode(ctx context.Context, res *Result, p *IssuePlan) (*IssuePlan, error) {
+	if !p.Switch() {
+		return p, nil
+	}
+	repo, n := p.Issue.Repo, p.Issue.Number
+	branch := p.Branch
+	for {
+		if err := t.switchTo(ctx, res, repo, branch, branch == 0); err != nil {
+			return nil, err
+		}
+		p, err := t.Plan(ctx, repo, n)
+		if err != nil {
+			return nil, err
+		}
+		if p.Lacks == "" {
+			return p, t.settle(ctx)
+		}
+		if branch == 0 {
+			return nil, errors.New(p.Lacks + ", also after checking out the latest " + p.Base)
+		}
+		// The open PR's branch is older than a merged PR: test without the open one.
+		branch = 0
+	}
+}
+
+// StartIssue tests an issue in the background. If the checkout doesn't have
+// the code of its PRs, that is checked out first. The error says what to do before trying again.
 func (t *Tester) StartIssue(ctx context.Context, repo string, n int) error {
 	if err := t.ready(repo); err != nil {
 		return err
@@ -149,11 +178,16 @@ func (t *Tester) StartIssue(ctx context.Context, repo string, n int) error {
 	if p.Blocked != "" {
 		return fmt.Errorf("%s", p.Blocked)
 	}
-	if err := ping(ctx, t.opts.URL); err != nil {
+	if _, err := ping(ctx, t.opts.URL); err != nil {
 		return fmt.Errorf("the local stack doesn't answer at %s. Start it, then try again (%v)", t.opts.URL, err)
 	}
 	return t.start(p.Issue.Key(), p.Head, func(ctx context.Context, res *Result) error {
 		res.Title = p.Issue.Title
+		p, err := t.getCode(ctx, res, p)
+		if err != nil {
+			return err
+		}
+		res.HeadSHA = p.Head
 		notes, err := t.notes()
 		if err != nil {
 			return err

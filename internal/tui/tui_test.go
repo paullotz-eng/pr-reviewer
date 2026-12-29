@@ -516,7 +516,9 @@ func TestCheckoutIssue(t *testing.T) {
 	m, calls := newTestModel(t)
 	press(m, "4", "enter")
 	m.job.planLoading, m.job.plan = false, &uitest.IssuePlan{Branch: 5}
-	press(m, "b")
+	press(m, "t")
+	shows(t, m, "t first checks out the branch of acme/shop#5", "It first checks out the branch of acme/shop#5", "git stash")
+	press(m, "n", "b")
 	shows(t, m, "Check out the branch of acme/shop#5")
 	press(m, "y")
 	if !strings.Contains(calls(), "pr checkout 5") {

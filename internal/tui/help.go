@@ -78,8 +78,8 @@ var shortcuts = []struct {
 		{"R", "have the agent start over"},
 	}},
 	{"A UI test", []shortcut{
-		{"b", "check out the code to test (asks first)"},
-		{"t", "have the agent test it on the local stack (asks first)"},
+		{"b", "only check out the code to test (asks first)"},
+		{"t", "have the agent check it out and test it on the local stack (asks first)"},
 		{"x", "stop the test (asks first)"},
 		{"v, enter", "open the HTML report with the screenshots"},
 		{"e", "edit the comment for the issue in your $EDITOR"},

@@ -125,8 +125,8 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 
 | Key | What it does |
 |---|---|
-| `b` | check out the code to test (asks first) |
-| `t` | have the agent test it on the local stack (asks first) |
+| `b` | only check out the code to test (asks first) |
+| `t` | have the agent check it out and test it on the local stack (asks first) |
 | `x` | stop the test (asks first) |
 | `v, enter` | open the HTML report with the screenshots |
 | `e` | edit the comment for the issue in your $EDITOR |
@@ -332,9 +332,7 @@ The HTML report of that test:
   read boards). With `in-test-status = In Test`, issues in that column stay
   listed if they are assigned to you. Opening one shows the PRs that reference it (`#n` or a link in
   their title or description) and whether the `-ui-test-dir` checkout has
-  them. A PR merged into the default branch but not in the checkout blocks the
-  test (pull first). An open PR that isn't checked out only does if the checkout
-  has none of the issue's PRs; else what it builds is reported as missing. `t` then runs the team's
+  them. `t` gets the code there if needed, then runs the team's
   `/test-me` workflow without questions: every AC example, and with
   `-ui-test-team` pointing at the team repo, the scenarios of the issue's
   OpenSpec change (the one whose `proposal.md` links the issue) and the
@@ -348,14 +346,16 @@ The HTML report of that test:
   when every AC passes and nothing is missing, and `m` changes it. Claude can't run commands here, so migrations a PR ships aren't run for
   it: it names them when a check fails on them. The instructions are in
   `internal/uitest/issue.md`.
-- **Getting the code there:** `b` checks out what to test in `-ui-test-dir`: a PR's
-  branch, or for an issue the branch of its open PR that isn't there yet (the newest
-  of several), else the latest default branch. With uncommitted changes there, it
-  does nothing.
+- **Getting the code there:** if the `-ui-test-dir` checkout doesn't have what `t`
+  tests, it is checked out first: a PR's branch, or for an issue the branch of its
+  open PR (the newest of several), else the latest default branch. If that branch
+  is too old to have the issue's merged PRs, the default branch is tested, and what
+  the open PR builds is reported as missing. Uncommitted changes go into the git
+  stash (`git stash pop` brings them back). The test then waits until the stack
+  has answered for half a minute without an error. It doesn't install packages or
+  run migrations. `b` only does the checkout.
 - **PRs:** with `-ui-test-url` and `-ui-test-dir`, PRs of the repo in
-  `-ui-test-dir` can be tested: `u` on a PR, then `t`. Check the PR out there
-  first (`gh pr checkout N`) and let the stack rebuild: the app refuses to start
-  when the checkout doesn't contain the PR head, or the URL doesn't answer.
+  `-ui-test-dir` can be tested: `u` on a PR, then `t`. The app refuses to start when the URL doesn't answer.
   Claude then turns the PR and the acceptance criteria of its linked issues
   into checks, and runs them in a Playwright browser window you can watch
   (`npx @playwright/mcp`, so Node must be on your PATH; the Chromium build it

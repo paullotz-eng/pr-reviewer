@@ -65,6 +65,14 @@ type jobModel struct {
 	scroll int
 }
 
+// target is what an issue's test checks out.
+func (j *jobModel) target() string {
+	if j.plan.Branch > 0 {
+		return "the branch of " + github.Key(j.repo, j.plan.Branch)
+	}
+	return "the latest " + clean(j.plan.Base)
+}
+
 func (j *jobModel) key() string { return github.Key(j.repo, j.n) }
 
 type (
@@ -84,6 +92,7 @@ type (
 	testEndedMsg  struct{ key string }
 	checkedOutMsg struct {
 		key, now string
+		stashed  bool
 		err      error
 	}
 	commentedMsg struct {
@@ -315,6 +324,8 @@ func (m *model) jobKey(k tea.KeyPressMsg) tea.Cmd {
 		switch {
 		case !m.Tester.Supports(j.repo):
 			m.fail(errors.New("UI tests are off for this repo: see ui-test-url and ui-test-dir in the config"))
+		case j.planLoading && j.plan == nil:
+			m.status = "Still looking up the issue's PRs."
 		case m.testing != "":
 			m.status = m.testing + " is being tested: wait for it, or stop it with x on its page."
 		case !j.starting && !j.checking:
@@ -402,8 +413,8 @@ func (m *model) jobPromptKey(k tea.KeyPressMsg) tea.Cmd {
 		return func() tea.Msg {
 			ctx, cancel := context.WithTimeout(m.ctx, 3*time.Minute)
 			defer cancel()
-			now, err := m.Tester.Checkout(ctx, j.repo, branch, branch == 0)
-			return checkedOutMsg{j.key(), now, err}
+			now, stashed, err := m.Tester.Checkout(ctx, j.repo, branch, branch == 0)
+			return checkedOutMsg{j.key(), now, stashed, err}
 		}
 	case stopPrompt:
 		j.prompt = noTestPrompt
@@ -435,7 +446,10 @@ func (m *model) gotCheckout(msg checkedOutMsg) tea.Cmd {
 	if msg.err != nil {
 		return nil
 	}
-	m.status = "✓ checked out " + msg.now + ". Let the stack rebuild, then t tests it."
+	m.status = "✓ checked out " + msg.now
+	if msg.stashed {
+		m.status += " · your uncommitted changes are in the git stash"
+	}
 	return m.loadPlan(j)
 }
 
@@ -493,10 +507,10 @@ func (m *model) jobLines(j *jobModel) []string {
 		add(m.spinner() + " Checking out the code in " + m.Tester.Dir() + "…")
 		add("")
 	case j.starting:
-		add(m.spinner() + " Checking the checkout and the local stack…")
+		add(m.spinner() + " Checking the local stack…")
 		add("")
 	case m.testing == j.key():
-		add(m.spinner() + " Testing on the local stack… " + time.Since(m.Tester.Started()).Round(time.Second).String())
+		add(m.spinner() + " " + m.Tester.Phase() + "… " + time.Since(m.Tester.Started()).Round(time.Second).String())
 		add(faint.Render("You can go on: this shows here when it's done."))
 		add("")
 	}
@@ -513,6 +527,9 @@ func (m *model) jobLines(j *jobModel) []string {
 		default:
 			if j.plan.Blocked != "" {
 				add(yellow.Render(wrap(clean(j.plan.Blocked), width)))
+			}
+			if j.plan.Switch() && m.testing != j.key() {
+				add(yellow.Render("t first checks out " + j.target()))
 			}
 			for _, pr := range j.plan.PRs {
 				mark := yellow.Render("○")
@@ -543,6 +560,9 @@ func (m *model) jobLines(j *jobModel) []string {
 	add(bold.Render("Last test") + faint.Render(fmt.Sprintf(" · %s · commit %.7s", ago(res.Finished), clean(res.HeadSHA))))
 	if res.Error != "" {
 		add(red.Render(wrap(clean(res.Error), width)))
+	}
+	if res.Stashed {
+		add(yellow.Render(wrap("Your uncommitted changes in "+m.Tester.Dir()+" went into its git stash before this test.", width)))
 	}
 	if res.Summary != "" {
 		add(prose(res.Summary, width))
@@ -596,13 +616,20 @@ func (m *model) jobPromptView(j *jobModel) []string {
 		if j.res != nil {
 			s += " and replaces the last report"
 		}
-		s = wrap(s+".", m.width) + "\n" + yellow.Render("y start · n cancel")
+		s += "."
+		switch {
+		case !j.issue:
+			s += " If its code isn't in " + m.Tester.Dir() + ", it is checked out there first; uncommitted changes go into the git stash."
+		case j.plan != nil && j.plan.Switch():
+			s += " It first checks out " + j.target() + " in " + m.Tester.Dir() + "; uncommitted changes there go into the git stash."
+		}
+		s = wrap(s, m.width) + "\n" + yellow.Render("y start · n cancel")
 	case checkoutPrompt:
 		what := "the latest default branch"
 		if j.branch > 0 {
 			what = "the branch of " + github.Key(j.repo, j.branch)
 		}
-		s = wrap("Check out "+what+" in "+m.Tester.Dir()+"? With uncommitted changes there it does nothing.", m.width) + "\n" + yellow.Render("y check out · n cancel")
+		s = wrap("Check out "+what+" in "+m.Tester.Dir()+"? Uncommitted changes there go into the git stash.", m.width) + "\n" + yellow.Render("y check out · n cancel")
 	case stopPrompt:
 		s = wrap("Stop the test? What it changed on the local stack may not be cleaned up.", m.width) + "\n" + yellow.Render("y stop · n go on")
 	case commentPrompt:

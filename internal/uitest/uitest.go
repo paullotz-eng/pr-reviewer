@@ -71,6 +71,8 @@ type Result struct {
 	Posted     string        `json:"posted,omitempty"`
 	CommentURL string        `json:"commentUrl,omitempty"`
 
+	Stashed bool `json:"stashed,omitempty"` // uncommitted changes went into a git stash before the test
+
 	Title    string    `json:"title,omitempty"` // of the PR or issue
 	Error    string    `json:"error,omitempty"` // the run failed before the agent reported
 	HeadSHA  string    `json:"headSha"`         // the PR's head, or for an issue the checkout's HEAD
@@ -114,6 +116,7 @@ type Tester struct {
 	mu      sync.Mutex
 	running string             // github.Key of the PR or issue being tested ("" = none)
 	started time.Time          // when it started
+	phase   string             // what it does now
 	cancel  context.CancelFunc // stops the running test
 	done    chan struct{}      // closed when the running test ends
 	lock    *os.File           // held while a test runs, see lockStack
@@ -202,8 +205,21 @@ func (t *Tester) Started() time.Time {
 	return t.started
 }
 
-// Start checks that the local stack runs the PR's code, then tests it in the
-// background. The error says what to do before trying again.
+// Phase is what the running test does now.
+func (t *Tester) Phase() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.phase
+}
+
+func (t *Tester) setPhase(phase string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.phase = phase
+}
+
+// Start tests a PR in the background. If the checkout doesn't have its code,
+// that is checked out first. The error says what to do before trying again.
 func (t *Tester) Start(ctx context.Context, repo string, n int) error {
 	if err := t.ready(repo); err != nil {
 		return err
@@ -212,13 +228,21 @@ func (t *Tester) Start(ctx context.Context, repo string, n int) error {
 	if err != nil {
 		return err
 	}
-	if !t.contains(ctx, sha) {
-		return fmt.Errorf("%s doesn't contain the PR's head commit %.7s. Run `gh pr checkout %d` there, let the stack rebuild, then try again", t.opts.Dir, sha, n)
-	}
-	if err := ping(ctx, t.opts.URL); err != nil {
+	if _, err := ping(ctx, t.opts.URL); err != nil {
 		return fmt.Errorf("the local stack doesn't answer at %s. Start it, then try again (%v)", t.opts.URL, err)
 	}
 	return t.start(github.Key(repo, n), sha, func(ctx context.Context, res *Result) error {
+		if !t.contains(ctx, sha) {
+			if err := t.switchTo(ctx, res, repo, n, false); err != nil {
+				return err
+			}
+			if !t.contains(ctx, sha) {
+				return fmt.Errorf("%s doesn't contain the PR's head commit %.7s after checking it out", t.opts.Dir, sha)
+			}
+			if err := t.settle(ctx); err != nil {
+				return err
+			}
+		}
 		return t.testPR(ctx, repo, n, res)
 	})
 }
@@ -255,6 +279,7 @@ func (t *Tester) start(key, sha string, test func(ctx context.Context, res *Resu
 	t.lock = lock
 	runCtx, cancel := context.WithTimeout(t.ctx, 60*time.Minute)
 	t.running, t.cancel, t.done, t.started = key, cancel, make(chan struct{}), time.Now()
+	t.phase = "Getting ready"
 	go t.run(runCtx, key, sha, test)
 	return nil
 }
@@ -373,6 +398,7 @@ func (t *Tester) runAgent(ctx context.Context, res *Result, system, prompt, sche
 			"args": []string{"-y", playwrightMCP, "--browser", "chromium", "--isolated", "--ignore-https-errors", "--output-dir", res.Output},
 		},
 	}})
+	t.setPhase("Testing on the local stack")
 	out, err := t.opts.Agent.Run(ctx, agent.Request{
 		System:     system,
 		Prompt:     prompt,
@@ -427,22 +453,22 @@ func (t *Tester) prompt(ctx context.Context, repo string, n int, pr *github.PRDe
 	return b.String()
 }
 
-// ping checks that the local stack answers. It usually has a self-signed
-// certificate, and any HTTP response counts.
-func ping(ctx context.Context, url string) error {
+// ping checks that the local stack answers, and returns the HTTP status. It
+// usually has a self-signed certificate.
+func ping(ctx context.Context, url string) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	resp.Body.Close()
-	return nil
+	return resp.StatusCode, nil
 }
 
 func or(s, fallback string) string {

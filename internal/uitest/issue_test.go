@@ -39,13 +39,13 @@ func TestCheckPRs(t *testing.T) {
 	}
 
 	// With only open PRs that aren't checked out, every check would be "not run".
-	if _, branch, blocked = checkPRs(prs[3:], "master", "/code", has); branch != 4 || !strings.Contains(blocked, "b checks out #4") {
+	if _, branch, blocked = checkPRs(prs[3:], "master", "/code", has); branch != 4 || !strings.Contains(blocked, "none of the issue's PRs") {
 		t.Errorf("nothing to test: branch %d, blocked %q", branch, blocked)
 	}
 
 	prs = append(prs, github.IssuePR{Number: 6, State: "MERGED", BaseRefName: "master", MergeCommit: merge("x")})
-	if _, branch, blocked = checkPRs(prs, "master", "/code", has); branch != 0 || !strings.Contains(blocked, "#6") || !strings.Contains(blocked, "pull master") {
-		t.Errorf("a missing merge should block, got %q", blocked)
+	if _, branch, blocked = checkPRs(prs, "master", "/code", has); branch != 4 || !strings.Contains(blocked, "#6") {
+		t.Errorf("a missing merge should count, got %q", blocked)
 	}
 }
 
