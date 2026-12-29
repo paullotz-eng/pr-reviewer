@@ -218,8 +218,8 @@ Reviews by bots and by the author don't count. If GitHub doesn't say who reviewe
 PR, it ranks as not reviewed.
 
 What waits for someone else isn't there: your PRs that only miss an approval,
-drafts, and PRs you posted a review on or approved. PRs to review without any
-update for two weeks are only counted. A line disappears when it is dealt with;
+drafts, and PRs you posted a review on or approved. PRs to review
+without an update for 7 days are only counted; your own always stay. A line disappears when it is dealt with;
 `z` hides it until tomorrow, or until there is another reason for it; `x` hides it
 until you put it back.
 

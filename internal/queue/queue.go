@@ -97,10 +97,10 @@ type Sources struct {
 }
 
 // stale is how long a PR can go without an update before its review is left out.
-const stale = 14 * 24 * time.Hour
+const stale = 7 * 24 * time.Hour
 
 // Build returns the queue, most urgent first, and how many reviews it left
-// out because nothing happened on the PR for two weeks.
+// out because nothing happened on the PR for a week. Your own PRs always stay.
 func Build(s Sources, now time.Time) (items []Item, old int) {
 	for _, pr := range s.Mine {
 		if rank, why, ok := mine(pr, s.Dropped[pr.Key()]); ok {

@@ -161,7 +161,7 @@ func (m *model) nextView() (head, body, keys string) {
 		parts = append(parts, fmt.Sprintf("%d hidden, Z %s", hidden, does))
 	}
 	if old > 0 {
-		parts = append(parts, plural(old, "review")+" without news for two weeks, only in To review")
+		parts = append(parts, plural(old, "review")+" without an update for 7 days, only in To review")
 	}
 	line := faint.Render(strings.Join(parts, " · "))
 	if loading {

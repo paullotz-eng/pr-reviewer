@@ -23,7 +23,7 @@ func pr(n int, title string, days int) github.PR {
 func TestBuild(t *testing.T) {
 	mine := func(n int, title string, p github.MyPR) prlist.MineItem {
 		draft := p.IsDraft
-		p.PR = pr(n, title, 1)
+		p.PR = pr(n, title, 9) // your own stay, however old
 		p.IsDraft = draft
 		return prlist.MineItem{MyPR: p, Ready: prlist.Ready(p, nil)}
 	}
@@ -52,16 +52,16 @@ func TestBuild(t *testing.T) {
 			review(20, "newer", 1, nil),
 			review(21, "older", 5, nil),
 			review(22, "teammate", 1, func(i *prlist.Item) { i.Team = true }),
-			review(23, "forgotten", 40, nil),
+			review(23, "forgotten", 8, nil),
 			review(24, "draft", 1, func(i *prlist.Item) { i.IsDraft = true }),
 			review(25, "reviewed", 1, func(i *prlist.Item) { i.StatusKind = "posted" }),
 			review(26, "approved", 1, func(i *prlist.Item) { i.Approval = &github.Approval{} }),
 			review(28, "team, reviewed", 6, func(i *prlist.Item) { i.Team, i.Reviews = true, &github.Reviews{Count: 2} }),
 			review(29, "team, approved", 6, func(i *prlist.Item) { i.Team, i.Reviews = true, &github.Reviews{Count: 1, Approved: true} }),
 			review(32, "team, older", 3, func(i *prlist.Item) { i.Team, i.Reviews = true, &github.Reviews{} }),
-			review(33, "team, dismissed", 8, func(i *prlist.Item) { i.Team, i.Approval = true, &github.Approval{Dismissed: true} }),
+			review(33, "team, dismissed", 4, func(i *prlist.Item) { i.Team, i.Approval = true, &github.Approval{Dismissed: true} }),
 			review(34, "reviewed by one", 7, func(i *prlist.Item) { i.Reviews = &github.Reviews{Count: 1} }),
-			review(27, "approved, pushed", 9, func(i *prlist.Item) { i.Approval = &github.Approval{NewCommits: true} }),
+			review(27, "approved, pushed", 7, func(i *prlist.Item) { i.Approval = &github.Approval{NewCommits: true} }),
 		},
 		Issues: []totest.Item{{Issue: github.Issue{Repo: "a/b", Number: 30, Title: "issue"}}, {Issue: github.Issue{Repo: "a/b", Number: 31, Title: "tested"}, StatusKind: "posted"}},
 		Doing:  []tasks.Card{{ID: "x", Title: "doing"}, {ID: "y", Title: "doing, about #20", Link: tasks.Link{Ref: "a/b#20"}}},
