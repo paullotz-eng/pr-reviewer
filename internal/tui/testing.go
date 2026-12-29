@@ -253,6 +253,9 @@ func (m *model) testEnded(key string) tea.Cmd {
 	text, _ := totest.Status(m.Tester, key)
 	m.status = fmt.Sprintf("UI test of %s: %s", key, text)
 	m.notify("UI test of "+key+" is done", text)
+	if j := m.jobs[key]; j != nil { // it may have checked out other code
+		return tea.Batch(m.loadPlan(j), m.loadBoard(false))
+	}
 	return m.loadBoard(false)
 }
 

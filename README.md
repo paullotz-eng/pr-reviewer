@@ -366,7 +366,9 @@ The HTML report of that test:
   hand, and what was cleaned up. One test runs at a time and can be stopped
   (`x`); the last report per PR is kept, as `report.html` next to its
   screenshots. `-ui-test-notes` points at a file that tells
-  Claude how to log in and which venue or seed data to use. The tester's
+  Claude how to log in and which venue or seed data to use. If your stack writes
+  emails somewhere instead of sending them, say there where, and how to trigger one:
+  then it checks emails too. The tester's
   instructions are in `internal/uitest/prompt.md`.
 
 ## Good to know
