@@ -350,7 +350,7 @@ func (m *model) quit() tea.Cmd {
 			edits++
 		}
 	}
-	if m.Tester.Running() != "" {
+	if m.Tester.RunsHere() {
 		running++
 	}
 	if running+edits == 0 || m.quitting {

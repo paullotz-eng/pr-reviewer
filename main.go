@@ -4,8 +4,10 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -19,6 +21,7 @@ import (
 
 	"pr-reviewer/internal/agent"
 	"pr-reviewer/internal/circleci"
+	"pr-reviewer/internal/cli"
 	"pr-reviewer/internal/db"
 	"pr-reviewer/internal/github"
 	"pr-reviewer/internal/prlist"
@@ -37,6 +40,10 @@ func main() {
 		os.Args = append(os.Args[:1], os.Args[2:]...)
 	}
 	s := parseSettings()
+	if flag.Arg(0) == "help" {
+		fmt.Print(cli.Help)
+		return
+	}
 	dataDir := filepath.Dir(s.store)
 	store, err := db.Open(s.store)
 	if err != nil {
@@ -62,33 +69,24 @@ func main() {
 		CircleCI:        &circleci.Client{Token: circleci.Token(s.circleTokenFile)},
 		Learn:           s.learn,
 	}
-	me, org, members := lookupTeam(s.team)
-
 	// Ctrl-C/SIGTERM cancel running reviews, so their claude process stops and
 	// their checkout is removed before the app exits.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// From here on the log goes to a file: it would write over the screen.
 	logFile, err := os.OpenFile(filepath.Join(dataDir, "pr-reviewer.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer logFile.Close()
-	log.SetOutput(logFile)
+	command := flag.NArg() > 0
+	if command { // the terminal app logs there once it has read your team
+		log.SetOutput(logFile)
+	}
 
 	go review.CleanStaleCheckouts(os.TempDir(), 20*time.Minute)
 
 	reviewer := review.NewReviewer(opts, store)
-	prs := &prlist.List{
-		Repo:     s.repo,
-		Org:      org,
-		Me:       me,
-		Limit:    s.limit,
-		Members:  members,
-		Reviewer: reviewer,
-	}
-	mine := &prlist.Mine{Repo: s.repo, Org: org, Me: me, Reviewer: reviewer}
 	var tester *uitest.Tester
 	if s.uiTestURL != "" && s.uiTestDir != "" {
 		var err error
@@ -114,7 +112,30 @@ func main() {
 		board.InTest, board.Tested = s.inTestStatus, s.testedStatus
 	}
 
-	toTest := &totest.List{Board: board, Me: me, Tester: tester}
+	toTest := &totest.List{Board: board, Tester: tester}
+	lists := func(me, org string, members map[string]bool) (*prlist.List, *prlist.Mine) {
+		return &prlist.List{Repo: s.repo, Org: org, Me: me, Limit: s.limit, Members: members, Reviewer: reviewer},
+			&prlist.Mine{Repo: s.repo, Org: org, Me: me, Reviewer: reviewer}
+	}
+
+	if command {
+		c := cli.App{
+			Repo: cmp.Or(s.repo, tester.Repo()), Reviewer: reviewer, Tester: tester, Hidden: queue.NewHidden(store), ToTest: toTest,
+			Lists: func() (*prlist.List, *prlist.Mine) { return lists(lookupTeam(s.team)) },
+			Me:    github.CurrentUser,
+		}
+		code := c.Run(ctx, flag.Args(), os.Stdout)
+		stop()
+		reviewer.Wait(10 * time.Second)
+		tester.Wait(10 * time.Second)
+		store.Close()
+		os.Exit(code)
+	}
+
+	me, org, members := lookupTeam(s.team)
+	log.SetOutput(logFile) // from here on: it would write over the screen
+	toTest.Me = me
+	prs, mine := lists(me, org, members)
 
 	if s.watch > 0 && len(members) > 0 {
 		w := &watch.Watcher{

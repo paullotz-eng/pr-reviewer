@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"pr-reviewer/internal/cli"
 )
 
 // settings are the command-line flags; see -h. Any of them can also be set in
@@ -102,6 +104,10 @@ func parseSettings() settings {
 	if err := loadConfig(flag.CommandLine, configPath()); err != nil {
 		log.Fatal(err)
 	}
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: pr-reviewer [flags] [command]\n\n%s\nFlags:\n", cli.Help)
+		flag.PrintDefaults()
+	}
 	flag.Parse()
 	if s.ccStyle != "badge" && s.ccStyle != "plain" {
 		log.Fatalf("-cc-style must be badge or plain, got %q", s.ccStyle)
@@ -151,6 +157,5 @@ func loadConfig(fs *flag.FlagSet, path string) error {
 			return fmt.Errorf("%s:%d: %v", path, i+1, err)
 		}
 	}
-	log.Printf("config: %s", path)
 	return nil
 }

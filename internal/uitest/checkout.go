@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -28,7 +29,18 @@ func (t *Tester) Checkout(ctx context.Context, repo string, n int, latest bool) 
 // checkout is Checkout for who holds the lock already.
 func (t *Tester) checkout(ctx context.Context, repo string, n int, latest bool) (now string, stashed bool, err error) {
 	run := func(name string, args ...string) (string, error) {
+		// A stop interrupts downloads, but no local step: those are short, and
+		// would leave half a checkout.
+		ctx := ctx
+		if name == "git" && args[0] != "fetch" {
+			if err := ctx.Err(); err != nil {
+				return "", err
+			}
+			ctx = context.WithoutCancel(ctx)
+		}
 		cmd := exec.CommandContext(ctx, name, args...)
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) } // git then removes its lock files
+		cmd.WaitDelay = 10 * time.Second
 		cmd.Dir = t.opts.Dir
 		out, err := cmd.CombinedOutput()
 		if err != nil {

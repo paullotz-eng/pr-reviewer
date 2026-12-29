@@ -421,7 +421,9 @@ func (m *model) jobPromptKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 	case stopPrompt:
 		j.prompt = noTestPrompt
-		m.Tester.Stop(j.key())
+		if err := m.Tester.Stop(j.key()); err != nil {
+			m.fail(err)
+		}
 	case commentPrompt:
 		// Another window may have posted it, or have run a newer test.
 		if now, _, _ := m.Tester.Get(j.key()); now == nil || now.CommentURL != "" || !now.Started.Equal(j.res.Started) {

@@ -163,21 +163,37 @@ func (t *Tester) Dir() string {
 // Get returns a PR's last report (or nil), whether it is being tested now, and
 // which PR is being tested ("" = none).
 func (t *Tester) Get(key string) (res *Result, running bool, busy string) {
-	t.mu.Lock()
-	running, busy = t.running == key, t.running
-	t.mu.Unlock()
+	busy = t.state().Key
+	running = busy == key
 	// From the database every time: the app may be open in two windows.
 	return t.table.Get(key), running, busy
 }
 
-// Running returns the key of the PR or issue being tested ("" = none).
+// Running returns the key of the PR or issue being tested ("" = none), here or
+// in another process.
 func (t *Tester) Running() string {
 	if t == nil {
 		return ""
 	}
+	return t.state().Key
+}
+
+// RunsHere reports whether this process runs a test, so quitting would stop it.
+func (t *Tester) RunsHere() bool {
+	if t == nil {
+		return false
+	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return t.running
+	return t.running != ""
+}
+
+// Repo is the owner/name whose PRs and issues can be tested.
+func (t *Tester) Repo() string {
+	if t == nil {
+		return ""
+	}
+	return t.repo
 }
 
 // lockStack makes sure one test uses the local stack at a time, also when the
@@ -193,29 +209,24 @@ func (t *Tester) lockStack() (*os.File, error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
-		return nil, errors.New("a test runs in another pr-reviewer window, wait for it or stop it there")
+		return nil, errors.New("a test runs in another pr-reviewer window or command, wait for it or stop it")
 	}
 	return f, nil
 }
 
 // Started returns when the running test started.
-func (t *Tester) Started() time.Time {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.started
-}
+func (t *Tester) Started() time.Time { return t.state().Started }
 
 // Phase is what the running test does now.
-func (t *Tester) Phase() string {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.phase
-}
+func (t *Tester) Phase() string { return t.state().Phase }
 
 func (t *Tester) setPhase(phase string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.phase = phase
+	if t.running != "" {
+		t.share()
+	}
 }
 
 // Start tests a PR in the background. If the checkout doesn't have its code,
@@ -277,20 +288,29 @@ func (t *Tester) start(key, sha string, test func(ctx context.Context, res *Resu
 		return err
 	}
 	t.lock = lock
-	runCtx, cancel := context.WithTimeout(t.ctx, 60*time.Minute)
+	runCtx, cancel := context.WithTimeout(t.ctx, maxTest)
 	t.running, t.cancel, t.done, t.started = key, cancel, make(chan struct{}), time.Now()
 	t.phase = "Getting ready"
+	os.Remove(t.stopPath()) // meant for an earlier test
+	t.share()
+	go t.watchStop(runCtx, key, cancel)
 	go t.run(runCtx, key, sha, test)
 	return nil
 }
 
-// Stop stops the test of a PR, if it is running.
-func (t *Tester) Stop(key string) {
+// Stop stops the test of a PR or issue if it is running, also in another
+// process: that one notices within a second.
+func (t *Tester) Stop(key string) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.running == key {
 		t.cancel()
+		return nil
 	}
+	if s := t.elsewhere(); s != nil && s.Key == key {
+		return os.WriteFile(t.stopPath(), []byte(key), 0o600)
+	}
+	return nil
 }
 
 // Wait blocks until no test is running, or the timeout passes.
@@ -329,6 +349,7 @@ func (t *Tester) run(ctx context.Context, key, sha string, test func(ctx context
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.table.Put(key, res)
+	os.Remove(t.statePath())
 	t.lock.Close() // releases it
 	t.cancel()
 	close(t.done)
@@ -357,6 +378,9 @@ func (t *Tester) notes() (string, error) {
 	b, err := os.ReadFile(t.opts.Notes)
 	return string(b), err
 }
+
+// maxTest is how long a test may take.
+const maxTest = time.Hour
 
 // playwrightMCP is the npm package of the MCP server that drives the browser.
 const playwrightMCP = "@playwright/mcp@latest"

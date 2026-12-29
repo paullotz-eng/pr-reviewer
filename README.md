@@ -133,6 +133,29 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 | `p` | post the comment: ticks the ACs, m moves the issue on (asks first) |
 | `r` | check the PRs and the checkout again |
 
+## Commands for agents and scripts
+
+With a command, the app prints JSON instead of opening, so an agent can work with the
+same queue, reviews and tests:
+
+```sh
+pr-reviewer queue                    # what needs you next; also: reviews, mine, issues
+pr-reviewer test 388                 # UI-test an issue or PR, and wait for the result
+pr-reviewer status                   # the test that runs now; stop stops it
+pr-reviewer report 388               # the last test
+pr-reviewer post 388 -move           # shows the comment; -yes posts it
+pr-reviewer review acme/shop#412     # the stored review; -run writes one
+pr-reviewer submit 412 -event comment -comments 0,2   # shows it; -yes submits it
+pr-reviewer help                     # all of them
+```
+
+What changes GitHub only shows what it would do until you add `-yes`. A failed command
+prints `{"error": …}` and exits with 1. A test shows in an open app too, which can stop it
+and notifies you when it's done; the same goes the other way around. Merge conflicts,
+review threads and failed checks are only in the app: you look at those before they're sent.
+
+There is no MCP server: any agent with a shell can run these.
+
 ## Config file
 
 Any flag can be set in `~/.config/pr-reviewer/config` (or under
@@ -414,8 +437,10 @@ internal/queue/        ranking what needs you next, from all of these
 internal/totest/       the issues to test on the board, and posting a test's
                        comment (ticking ACs, moving the issue)
 internal/tui/          the terminal UI
+internal/cli/          the commands for agents and scripts
 ```
 
 `github`, `circleci`, `db`, and `agent` and `tasks` (which use `db`) don't depend on the rest; `review`
 and `uitest` build on them, `watch` and `prlist` on `review`, `totest` on
-`uitest`, `queue` on `prlist`, `tasks` and `totest`, and `tui` on all of these except `watch`.
+`uitest`, `queue` on `prlist`, `tasks` and `totest`, and `tui`
+and `cli` on all of these except `watch`.
