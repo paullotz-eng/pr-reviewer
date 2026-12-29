@@ -23,24 +23,30 @@ type nextModel struct {
 	cursor  string // ID of the selected item
 	at      int    // its position, for when it's gone
 	top     int
-	hidden  map[string]bool
+	hidden  queue.HiddenNow
+	all     bool            // also list what you hid, at the end
 	dropped map[string]bool // your PRs the merge queue threw out
 }
 
 // next returns the queue, how many items you hid and how many old reviews
-// were left out.
+// were left out. The hidden ones are at the end if you asked to see them.
 func (m *model) next() (items []queue.Item, hidden, old int) {
 	s := queue.Sources{Mine: m.mine.items, Dropped: m.queue.dropped, Reviews: m.list.waiting, Issues: m.test.items}
 	if m.ShowTasks {
 		s.Todo, s.Doing, s.Limit = m.tasks.columns[0], m.tasks.columns[1], m.tasks.limit
 	}
 	all, old := queue.Build(s, time.Now())
+	var away []queue.Item
 	for _, i := range all {
-		if m.queue.hidden[i.ID()] {
-			hidden++
+		if m.queue.hidden.Until(i) != "" {
+			away = append(away, i)
 		} else {
 			items = append(items, i)
 		}
+	}
+	hidden = len(away)
+	if m.queue.all {
+		items = append(items, away...)
 	}
 	return items, hidden, old
 }
@@ -61,7 +67,11 @@ func (m *model) nextKey(k tea.KeyPressMsg) tea.Cmd {
 		m.list.loading, m.mine.loading, m.test.loading = true, true, true
 		return tea.Batch(m.loadList(true), m.loadMine(true), m.loadBoard(true), m.checkLinks())
 	case "Z":
-		m.Hidden.Clear()
+		if _, hidden, _ := m.next(); hidden == 0 && !q.all {
+			m.status = "Nothing is hidden."
+			return nil
+		}
+		q.all = !q.all
 		return nil
 	}
 	items, _, _ := m.next()
@@ -72,9 +82,18 @@ func (m *model) nextKey(k tea.KeyPressMsg) tea.Cmd {
 	it := items[i]
 	q.cursor = it.ID()
 	switch k.String() {
-	case "z":
-		m.Hidden.Hide(it.ID(), time.Now())
-		m.status = "Hidden until tomorrow. Z shows it again."
+	case "z", "x":
+		switch {
+		case q.hidden.Until(it) != "":
+			m.Hidden.Show(it)
+			m.status = "It is back in the queue."
+		case k.String() == "z":
+			m.Hidden.Hide(it, time.Now())
+			m.status = "Hidden until tomorrow. Z shows what you hid."
+		default:
+			m.Hidden.HideAlways(it)
+			m.status = "Hidden for good. Z shows what you hid."
+		}
 		return nil
 	case "o":
 		if url := itemURL(it); url != "" {
@@ -133,9 +152,13 @@ func (m *model) nextView() (head, body, keys string) {
 	items, hidden, old := m.next()
 	loading := m.list.loading || m.mine.loading || m.test.loading
 
-	parts := []string{plural(len(items), "thing") + " for you"}
+	things, does := len(items), "shows them"
+	if q.all {
+		things, does = things-hidden, "leaves them out"
+	}
+	parts := []string{plural(things, "thing") + " for you"}
 	if hidden > 0 {
-		parts = append(parts, fmt.Sprintf("%d hidden until tomorrow, Z shows them", hidden))
+		parts = append(parts, fmt.Sprintf("%d hidden, Z %s", hidden, does))
 	}
 	if old > 0 {
 		parts = append(parts, plural(old, "review")+" without news for two weeks, only in To review")
@@ -167,12 +190,16 @@ func (m *model) nextView() (head, body, keys string) {
 			lines = append(lines, "", green.Render("✓ Nothing needs you right now."))
 		}
 	}
-	keys = "enter open · z hide until tomorrow"
+	hide := "z hide until tomorrow · x hide for good"
+	if len(items) > 0 && q.hidden.Until(items[sel]) != "" {
+		hide = "z back in the queue"
+	}
+	keys = "enter open · " + hide
 	if m.ShowTasks {
 		keys += " · T add to tasks"
 	}
 	if len(items) > 0 && items[sel].Task != nil {
-		keys = "enter show on the board · space " + map[tasks.Status]string{"todo": "start", "doing": "finish"}[items[sel].Task.Status] + " · z hide until tomorrow"
+		keys = "enter show on the board · space " + map[tasks.Status]string{"todo": "start", "doing": "finish"}[items[sel].Task.Status] + " · " + hide
 	}
 	return head, strings.Join(lines, "\n"), keys + " · o browser · r refresh · tab next view · ? all keys · q quit"
 }
@@ -203,6 +230,10 @@ func (m *model) nextItem(it queue.Item, selected bool) string {
 	case queue.Test:
 		style = purple
 	}
+	until := m.queue.hidden.Until(it)
+	if until != "" && !selected {
+		title = faint.Render(title)
+	}
 	meta := []string{style.Bold(it.Rank <= queue.Broken).Render(it.Why)}
 	if it.Mine != nil {
 		meta = append(meta, faint.Render("your PR"))
@@ -222,6 +253,12 @@ func (m *model) nextItem(it queue.Item, selected bool) string {
 	}
 	if it.Task != nil {
 		meta = append(meta, faint.Render("task"))
+	}
+	switch until {
+	case "tomorrow":
+		meta = append(meta, "hidden until tomorrow")
+	case "always":
+		meta = append(meta, "hidden for good")
 	}
 	if ref := it.Ref(); ref != "" {
 		meta = append(meta, faint.Render(shortRef(ref)))

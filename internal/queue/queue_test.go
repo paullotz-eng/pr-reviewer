@@ -130,17 +130,28 @@ func TestHidden(t *testing.T) {
 	d := db.MustOpen(filepath.Join(t.TempDir(), "t.db"))
 	defer d.Close()
 	h := NewHidden(d)
-	h.Hide("a", now)
-	h.Hide("b", now)
-	if got := h.Today(now); len(got) != 2 || !got["a"] {
-		t.Errorf("hidden: %v", got)
+	a, b := prlist.Item{PR: pr(1, "a", 1)}, prlist.Item{PR: pr(2, "b", 1)}
+	item := func(p prlist.Item) Item {
+		items, _ := Build(Sources{Reviews: []prlist.Item{p}}, now)
+		return items[0]
 	}
-	if got := h.Today(now.AddDate(0, 0, 1)); len(got) != 0 {
-		t.Errorf("hidden tomorrow: %v", got)
+	check := func(at time.Time, wantA, wantB string) {
+		t.Helper()
+		if got := h.Now(at); got.Until(item(a)) != wantA || got.Until(item(b)) != wantB {
+			t.Errorf("hidden: %v", got)
+		}
 	}
-	h.Hide("a", now)
+	h.Hide(item(a), now)
+	h.HideAlways(item(b))
+	check(now, "tomorrow", "always")
+	a.Approval, b.Approval = &github.Approval{Dismissed: true}, &github.Approval{Dismissed: true} // another reason
+	check(now, "", "always")
+	a.Approval = nil
+	check(now.AddDate(0, 0, 1), "", "always")
+	h.Hide(item(b), now) // hidden both ways: showing it undoes both
+	h.Show(item(b))
+	check(now, "", "")
+	h.HideAlways(item(a))
 	h.Clear()
-	if got := h.Today(now); len(got) != 0 {
-		t.Errorf("after Clear: %v", got)
-	}
+	check(now, "", "")
 }

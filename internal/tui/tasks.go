@@ -43,7 +43,7 @@ func (m *model) loadTasks() {
 		t.columns[i] = m.Tasks.Column(s)
 	}
 	t.limit = m.Tasks.Limit()
-	m.queue.hidden = m.Hidden.Today(time.Now())
+	m.queue.hidden = m.Hidden.Now(time.Now())
 }
 
 // index is the selected card's position in its column; the first if it's gone.

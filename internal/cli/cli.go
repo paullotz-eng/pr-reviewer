@@ -31,7 +31,10 @@ REF is a number in the default repo, owner/name#12 or a GitHub link.
   queue                 what needs you next, most urgent first
   reviews | mine | issues
                         the PRs to review, your own PRs, the issues to test
-  hide ID | unhide      leave a queue item out until tomorrow, or show all again
+         -hidden        only what is hidden
+  hide ID               leave a queue item out until tomorrow, or until there is another reason
+         -always        until you show it again, whatever the reason
+  unhide ID | -all      show one again, or everything
 
   review REF            the stored review of a PR
          -run | -new    have the agent write a new one, or review only new commits
@@ -96,7 +99,8 @@ type line struct {
 	Kind     string    `json:"kind"` // review, mine or issue
 	Title    string    `json:"title"`
 	URL      string    `json:"url"`
-	Why      string    `json:"why,omitempty"` // it is in the queue, or what a PR of yours still needs
+	Why      string    `json:"why,omitempty"`         // it is in the queue, or what a PR of yours still needs
+	Hidden   string    `json:"hiddenUntil,omitempty"` // tomorrow or always
 	Author   string    `json:"author,omitempty"`
 	Team     bool      `json:"team,omitempty"`
 	Draft    bool      `json:"draft,omitempty"`
@@ -130,7 +134,8 @@ func (a App) run(ctx context.Context, args []string) (any, error) {
 
 	switch name {
 	case "queue":
-		do = func([]string) (any, error) { return a.queue(ctx) }
+		onlyHidden := fs.Bool("hidden", false, "")
+		do = func([]string) (any, error) { return a.queue(ctx, *onlyHidden) }
 	case "reviews":
 		do = func([]string) (any, error) {
 			prs, _ := a.Lists()
@@ -150,21 +155,36 @@ func (a App) run(ctx context.Context, args []string) (any, error) {
 		}
 	case "hide":
 		want = 1
+		forever := fs.Bool("always", false, "")
 		do = func(arg []string) (any, error) {
-			items, err := a.queueItems(ctx)
+			item, err := a.queueItem(ctx, arg[0])
 			if err != nil {
 				return nil, err
 			}
-			if !slices.ContainsFunc(items, func(i queue.Item) bool { return i.ID() == arg[0] }) {
-				return nil, fmt.Errorf("no queue item has the id %q: queue lists them", arg[0])
+			if *forever {
+				a.Hidden.HideAlways(item)
+			} else {
+				a.Hidden.Hide(item, time.Now())
 			}
-			a.Hidden.Hide(arg[0], time.Now())
-			return map[string]any{"hidden": arg[0]}, nil
+			return map[string]any{"hidden": arg[0], "until": a.Hidden.Now(time.Now()).Until(item)}, nil
 		}
 	case "unhide":
-		do = func([]string) (any, error) {
-			a.Hidden.Clear()
-			return map[string]any{"hidden": nil}, nil
+		if slices.Contains(args, "-all") || slices.Contains(args, "--all") {
+			fs.Bool("all", false, "")
+			do = func([]string) (any, error) {
+				a.Hidden.Clear()
+				return map[string]any{"shown": "all"}, nil
+			}
+			break
+		}
+		want = 1
+		do = func(arg []string) (any, error) {
+			item, err := a.queueItem(ctx, arg[0])
+			if err != nil {
+				return nil, err
+			}
+			a.Hidden.Show(item)
+			return map[string]any{"shown": arg[0]}, nil
 		}
 	case "review":
 		want = 1
@@ -278,12 +298,21 @@ func (a App) queueItems(ctx context.Context) ([]queue.Item, error) {
 	return items, errors.Join(err1, err2, err3)
 }
 
-func (a App) queue(ctx context.Context) (any, error) {
+func (a App) queueItem(ctx context.Context, id string) (queue.Item, error) {
 	items, err := a.queueItems(ctx)
-	hidden := a.Hidden.Today(time.Now())
+	if i := slices.IndexFunc(items, func(i queue.Item) bool { return i.ID() == id }); i >= 0 {
+		return items[i], nil
+	}
+	return queue.Item{}, errors.Join(fmt.Errorf("no queue item has the id %q: queue lists them, queue -hidden the hidden ones", id), err)
+}
+
+func (a App) queue(ctx context.Context, onlyHidden bool) (any, error) {
+	items, err := a.queueItems(ctx)
+	hidden := a.Hidden.Now(time.Now())
 	out := []line{}
 	for _, i := range items {
-		if hidden[i.ID()] {
+		until := hidden.Until(i)
+		if (until != "") != onlyHidden {
 			continue
 		}
 		var l line
@@ -295,7 +324,7 @@ func (a App) queue(ctx context.Context) (any, error) {
 		case i.Issue != nil:
 			l = issueLine(*i.Issue)
 		}
-		l.ID, l.Why = i.ID(), i.Why
+		l.ID, l.Why, l.Hidden = i.ID(), i.Why, until
 		out = append(out, l)
 	}
 	return out, err

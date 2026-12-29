@@ -61,13 +61,18 @@ func (i Item) Ref() string {
 	return ""
 }
 
-// ID identifies the item with its reason: what you hid comes back when there
-// is another reason for it.
-func (i Item) ID() string {
-	id := i.Ref()
+// key identifies the item, whatever its reason.
+func (i Item) key() string {
 	if i.Task != nil {
-		id = i.Task.ID
+		return i.Task.ID
 	}
+	return i.Ref()
+}
+
+// ID identifies the item with its reason: what you hid until tomorrow comes
+// back earlier when there is another reason for it.
+func (i Item) ID() string {
+	id := i.key()
 	if i.Review != nil { // a review by someone else changes its rank, but is no reason to come back
 		reason := "review"
 		if a := i.Review.Approval; a != nil && a.Dismissed {
@@ -243,29 +248,31 @@ func mine(pr prlist.MineItem, dropped bool) (Rank, string, bool) {
 	return 0, "", false
 }
 
-// Hidden is what you hid from the queue for today.
+// Hidden is what you hid from the queue: until tomorrow or another reason, by
+// the item's ID, or always, by its key.
 type Hidden struct{ table *db.Table[string] }
+
+const always = "always" // stored instead of the day
 
 // NewHidden returns what is stored in d.
 func NewHidden(d *db.DB) *Hidden { return &Hidden{db.NewTable[string](d, "hidden")} }
 
-// Hide leaves an item out until tomorrow.
-func (h *Hidden) Hide(id string, now time.Time) {
+// Hide leaves an item out until tomorrow, or until there is another reason for it.
+func (h *Hidden) Hide(i Item, now time.Time) {
 	day := tasks.Day(now)
-	h.table.Put(id, &day)
+	h.table.Put(i.ID(), &day)
 }
 
-// Today returns the IDs hidden today, and forgets older ones.
-func (h *Hidden) Today(now time.Time) map[string]bool {
-	ids := map[string]bool{}
-	for id, day := range h.table.All() {
-		if *day == tasks.Day(now) {
-			ids[id] = true
-		} else {
-			h.table.Delete(id)
-		}
-	}
-	return ids
+// HideAlways leaves an item out, whatever the reason, until you show it again.
+func (h *Hidden) HideAlways(i Item) {
+	v := always
+	h.table.Put(i.key(), &v)
+}
+
+// Show puts an item back.
+func (h *Hidden) Show(i Item) {
+	h.table.Delete(i.ID())
+	h.table.Delete(i.key())
 }
 
 // Clear shows everything again.
@@ -273,4 +280,31 @@ func (h *Hidden) Clear() {
 	for id := range h.table.All() {
 		h.table.Delete(id)
 	}
+}
+
+// HiddenNow is what is hidden at some moment.
+type HiddenNow map[string]string
+
+// Now returns what is hidden now, and forgets what was hidden before today.
+func (h *Hidden) Now(now time.Time) HiddenNow {
+	out := HiddenNow{}
+	for id, v := range h.table.All() {
+		if *v == always || *v == tasks.Day(now) {
+			out[id] = *v
+		} else {
+			h.table.Delete(id)
+		}
+	}
+	return out
+}
+
+// Until says how long an item is hidden: "always", "tomorrow" or "" = it isn't.
+func (h HiddenNow) Until(i Item) string {
+	switch {
+	case h[i.key()] == always:
+		return always
+	case h[i.ID()] != "":
+		return "tomorrow"
+	}
+	return ""
 }

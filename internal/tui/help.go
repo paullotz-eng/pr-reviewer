@@ -33,7 +33,8 @@ var shortcuts = []struct {
 	{"Queue", []shortcut{
 		{"enter, l, →", "open it where you can act on it"},
 		{"z", "hide it until tomorrow, or until there is another reason"},
-		{"Z", "show what you hid"},
+		{"x", "hide it for good, whatever the reason"},
+		{"Z", "show or leave out what you hid; z or x there puts it back"},
 	}},
 	{"To review", []shortcut{
 		{"/", "filter as you type; enter searches GitHub, esc clears"},

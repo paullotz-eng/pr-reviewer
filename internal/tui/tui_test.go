@@ -666,9 +666,15 @@ func TestQueue(t *testing.T) {
 	press(m, "1", "space")
 
 	press(m, "g", "z")
-	shows(t, m, "3 things for you", "1 hidden until tomorrow", "▌ Add search") // the next one took its place
-	press(m, "Z")
-	shows(t, m, "4 things for you", "ready to merge")
+	shows(t, m, "3 things for you", "1 hidden, Z shows them", "▌ Add search") // the next one took its place
+	press(m, "x")
+	shows(t, m, "2 things for you", "2 hidden")
+	press(m, "Z", "G")
+	shows(t, m, "2 things for you", "Z leaves them out", "▌ Add search", "hidden for good", "hidden until tomorrow", "z back in the queue")
+	press(m, "x", "Z", "Z", "G", "z", "Z")
+	if raw := ansi.Strip(shows(t, m, "4 things for you", "ready to merge", "Add search")); strings.Contains(raw, "hidden") {
+		t.Errorf("both are back:\n%s", raw)
+	}
 
 	// A filter in To review doesn't change the queue.
 	press(m, "3", "t", "1")
