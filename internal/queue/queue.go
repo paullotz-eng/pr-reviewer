@@ -15,17 +15,24 @@ import (
 	"pr-reviewer/internal/totest"
 )
 
-// Rank is why an item is in the queue. Lower comes first.
+// Rank is why an item is in the queue. Lower comes first; within a rank, the
+// PR that is open longest.
 type Rank int
 
 const (
-	Unblock  Rank = iota // one key and a PR of yours moves on
-	Broken               // a PR of yours has failed checks or conflicts
-	Waiting              // someone waits for you: threads on your PRs, then reviews
-	Due                  // tasks due today or before
-	Doing                // tasks you started
-	Test                 // issues to test
-	StartNew             // the next task, while there is room for one
+	TeamNew       Rank = iota // a teammate's PR that nobody reviewed yet
+	TeamAgain                 // a teammate's PR that lost your approval
+	Unblock                   // one key and a PR of yours moves on
+	Broken                    // a PR of yours has failed checks or conflicts
+	Threads                   // a PR of yours has threads or change requests to answer
+	TeamReviewed              // a teammate's PR that others reviewed, but that isn't approved
+	OtherNew                  // anyone else's PR that nobody reviewed yet, or that lost your approval
+	Due                       // tasks due today or before
+	Doing                     // tasks you started
+	Test                      // issues to test
+	OtherReviewed             // anyone else's PR that others reviewed
+	Approved                  // PRs that don't need your review to merge
+	StartNew                  // the next task, while there is room for one
 )
 
 // Item is a line of the queue. One of Mine, Review, Issue and Task is set.
@@ -61,6 +68,15 @@ func (i Item) ID() string {
 	if i.Task != nil {
 		id = i.Task.ID
 	}
+	if i.Review != nil { // a review by someone else changes its rank, but is no reason to come back
+		reason := "review"
+		if a := i.Review.Approval; a != nil && a.Dismissed {
+			reason = "dismissed"
+		} else if a != nil {
+			reason = "new commits"
+		}
+		return id + " " + reason
+	}
 	return fmt.Sprintf("%s %d", id, i.Rank)
 }
 
@@ -87,35 +103,17 @@ func Build(s Sources, now time.Time) (items []Item, old int) {
 		}
 	}
 
-	var reviews []Item
 	for _, pr := range s.Reviews {
-		why := "to review"
-		switch a := pr.Approval; {
-		case pr.IsDraft, pr.StatusKind == "posted":
-			continue // it's the author's turn
-		case a != nil && a.Dismissed:
-			why = "your approval was dismissed"
-		case a != nil && a.NewCommits:
-			why = "new commits since you approved"
-		case a != nil:
+		rank, why, ok := review(pr)
+		if !ok {
 			continue
 		}
 		if now.Sub(pr.UpdatedAt) > stale {
 			old++
 			continue
 		}
-		reviews = append(reviews, Item{Rank: Waiting, Title: pr.Title, Why: why, Review: &pr})
+		items = append(items, Item{Rank: rank, Title: pr.Title, Why: why, Review: &pr})
 	}
-	slices.SortStableFunc(reviews, func(a, b Item) int { // your team, then the oldest
-		if a.Review.Team != b.Review.Team {
-			if a.Review.Team {
-				return -1
-			}
-			return 1
-		}
-		return a.Review.CreatedAt.Compare(b.Review.CreatedAt)
-	})
-	items = append(items, reviews...)
 
 	today := tasks.Day(now)
 	task := func(c tasks.Card, rank Rank, why string) {
@@ -147,7 +145,10 @@ func Build(s Sources, now time.Time) (items []Item, old int) {
 		}
 	}
 
-	slices.SortStableFunc(items, func(a, b Item) int { return cmp.Compare(a.Rank, b.Rank) })
+	// Issues and tasks have no date here: they keep the order of their board.
+	slices.SortStableFunc(items, func(a, b Item) int {
+		return cmp.Or(cmp.Compare(a.Rank, b.Rank), a.opened().Compare(b.opened()))
+	})
 	// A task about a PR or issue that is listed itself would be there twice.
 	seen := map[string]bool{}
 	items = slices.DeleteFunc(items, func(i Item) bool {
@@ -157,6 +158,47 @@ func Build(s Sources, now time.Time) (items []Item, old int) {
 		return dup
 	})
 	return items, old
+}
+
+// opened is when the item's PR was opened, zero for issues and tasks.
+func (i Item) opened() time.Time {
+	switch {
+	case i.Mine != nil:
+		return i.Mine.CreatedAt
+	case i.Review != nil:
+		return i.Review.CreatedAt
+	}
+	return time.Time{}
+}
+
+// review says how much someone else's PR needs your review, if at all.
+func review(pr prlist.Item) (Rank, string, bool) {
+	team := func(yes, no Rank) Rank {
+		if pr.Team {
+			return yes
+		}
+		return no
+	}
+	a, r := pr.Approval, pr.Reviews
+	switch {
+	case pr.IsDraft, pr.StatusKind == "posted":
+		return 0, "", false // it's the author's turn
+	case a != nil && a.Dismissed:
+		return team(TeamAgain, OtherNew), "your approval was dismissed", true
+	case a != nil && a.NewCommits:
+		return Approved, "new commits since you approved", true
+	case a != nil:
+		return 0, "", false
+	case r == nil: // not known: rather too early than too late
+		return team(TeamNew, OtherNew), "to review", true
+	case r.Approved:
+		return Approved, "has its approvals already", true
+	case r.Count == 0:
+		return team(TeamNew, OtherNew), "no review yet", true
+	case r.Count == 1:
+		return team(TeamReviewed, OtherReviewed), "1 person reviewed it", true
+	}
+	return team(TeamReviewed, OtherReviewed), fmt.Sprintf("%d people reviewed it", r.Count), true
 }
 
 // mine says what one of your PRs needs from you, if anything.
@@ -194,7 +236,7 @@ func mine(pr prlist.MineItem, dropped bool) (Rank, string, bool) {
 	case len(broken) > 0:
 		return Broken, strings.Join(broken, " · "), true
 	case len(open) > 0:
-		return Waiting, strings.Join(open, " · "), true
+		return Threads, strings.Join(open, " · "), true
 	case pr.MergeState == "BEHIND" && !waits:
 		return Unblock, "only behind its base branch", true
 	}

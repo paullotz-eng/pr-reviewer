@@ -2,10 +2,9 @@
 
 # pr-reviewer
 
-Terminal app with five views:
+Terminal app with four views:
 
 - **Queue:** what needs you next, from all the other views in one list.
-- **Tasks:** your own to-dos on a kanban board.
 - **To review:** list open PRs, open one, Claude reviews it, edit the suggested
   [Conventional Comments](https://conventionalcomments.org), then post them one by
   one or submit them together as a GitHub review with a verdict.
@@ -50,10 +49,9 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 
 | Key | What it does |
 |---|---|
-| `tab, 1 to 5` | switch between Queue, Tasks, To review, To test and My PRs |
+| `tab, 1 to 4` | switch between Queue, To review, To test and My PRs |
 | `enter, l, →` | open the PR or issue |
 | `r` | refresh from GitHub (also happens every minute) |
-| `T` | add the PR or issue to your tasks, also when it is open |
 
 **Queue**
 
@@ -62,22 +60,6 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 | `enter, l, →` | open it where you can act on it |
 | `z` | hide it until tomorrow, or until there is another reason |
 | `Z` | show what you hid |
-| `space` | start or finish the selected task |
-
-**Tasks**
-
-| Key | What it does |
-|---|---|
-| `n` | add a task |
-| `h / l, ← / →` | go to the column on the left / right |
-| `space` | start the task, then finish it |
-| `H / L` | move the task a column left / right |
-| `J / K` | move the task down / up in its column |
-| `enter, e` | edit its title, due date and notes in your $EDITOR |
-| `o` | open its PR or issue, or the first link in it |
-| `d` | delete the task (asks first) |
-| `D` | delete all finished tasks (asks first) |
-| `+ / -` | raise / lower the limit of tasks in Doing |
 
 **To review**
 
@@ -192,36 +174,29 @@ The plan usage in the header is only known for Claude.
 
 ## Queue
 
-The first view ranks what you can do something about, and says why it is there:
+The first view ranks what you can do something about, and says why it is there.
+Within a rank, the PR that is open longest comes first:
 
-1. PRs of yours that one key moves on: ready to merge, dropped out of the merge
+1. Your team's PRs that nobody reviewed yet
+2. Your team's PRs where your approval was dismissed
+3. PRs of yours that one key moves on: ready to merge, dropped out of the merge
    queue, or only behind their base branch
-2. PRs of yours with failed checks or merge conflicts
-3. People waiting for you: unresolved threads and requested changes on your PRs,
-   then PRs to review, your team's first, then the oldest
-4. Tasks that are overdue or due today
-5. Tasks in Doing
-6. Issues to test
-7. The top of To do, while Doing has room
+4. PRs of yours with failed checks or merge conflicts
+5. PRs of yours with unresolved threads or requested changes
+6. Your team's PRs that someone reviewed, but that aren't approved yet
+7. Other PRs that nobody reviewed yet, or where your approval was dismissed
+8. Issues to test
+9. Other PRs that someone reviewed already
+10. PRs that don't need you to merge: they have their approvals, or got new commits
+    since you approved
+
+Reviews by bots and by the author don't count. If GitHub doesn't say who reviewed a
+PR, it ranks as not reviewed.
 
 What waits for someone else isn't there: your PRs that only miss an approval,
 drafts, and PRs you posted a review on or approved. PRs to review without any
 update for two weeks are only counted. A line disappears when it is dealt with;
 `z` hides it until tomorrow, or until there is another reason for it.
-
-## Tasks
-
-![The task board](docs/tasks.svg)
-
-- **Board:** To do, Doing and Done. Doing holds 3 tasks at most (`+` / `-` change
-  that): when it is full, finish something before you start the next one.
-- **Editing:** a task opens in your editor. The first line is the title, `due:` takes
-  a date like `2026-12-31`, `today` or `tomorrow`, and the rest are notes.
-- **PRs and issues:** `T` on one, in any view, adds it as a task. The task moves to Done
-  by itself when the PR is merged or closed, when you submit your review of it
-  here, or when the issue leaves the testing columns.
-- Tasks are only in the app's database on this machine: no account, and nothing is
-  sent anywhere.
 
 ## To review
 
@@ -431,7 +406,7 @@ internal/uitest/       testing a PR, or an issue with its PRs, in a browser on
                        your local stack, and the HTML report
 internal/prlist/       the PRs to review and your own, their filters, and whether
                        yours can merge
-internal/tasks/        your own tasks
+internal/tasks/        your own tasks (App.ShowTasks in internal/tui turns them on)
 internal/queue/        ranking what needs you next, from all of these
 internal/totest/       the issues to test on the board, and posting a test's
                        comment (ticking ACs, moving the issue)

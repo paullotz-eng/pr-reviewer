@@ -182,6 +182,16 @@ func (l *List) list(ctx context.Context, query string, refresh bool) ([]github.P
 		log.Printf("refreshing PRs: %v", err)
 		return slices.Clone(prs), nil
 	}
+	// Without news about its reviews, what was known about a PR still holds.
+	known := map[string]*github.Reviews{}
+	for _, pr := range prs {
+		known[pr.Key()] = pr.Reviews
+	}
+	for i, pr := range fresh {
+		if pr.Reviews == nil {
+			fresh[i].Reviews = known[pr.Key()]
+		}
+	}
 	l.mu.Lock()
 	if l.lists == nil {
 		l.lists = map[string][]github.PR{}
@@ -196,14 +206,21 @@ func (l *List) fetch(ctx context.Context, query string) ([]github.PR, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	prs, err := github.ListPRs(ctx, l.Repo, l.Org, query, l.Limit)
-	if err != nil || query != "" || len(l.Members) == 0 {
+	if err != nil || query != "" {
 		return prs, err
 	}
 	// Team PRs rarely request your review directly (they ask a team, or
 	// you already reviewed), so add them to the default list.
-	team, err := github.TeamPRs(ctx, l.Repo, l.Org, l.Members)
-	if err != nil {
-		return nil, err
+	if len(l.Members) > 0 {
+		team, err := github.TeamPRs(ctx, l.Repo, l.Org, l.Members)
+		if err != nil {
+			return nil, err
+		}
+		prs = github.MergePRs(prs, team)
 	}
-	return github.MergePRs(prs, team), nil
+	// The queue ranks by it; the list is still useful without.
+	if err := github.AddReviews(ctx, prs); err != nil {
+		log.Printf("loading the reviews of PRs: %v", err)
+	}
+	return prs, nil
 }

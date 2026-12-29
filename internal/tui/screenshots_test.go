@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"html"
 	"os"
@@ -63,14 +62,12 @@ func TestScreenshots(t *testing.T) {
 
 	shot("queue", 24)
 	keys("2")
-	shot("tasks", 20)
-	keys("3")
 	shot("to-review", 13)
 	keys("enter")
 	m.Update(reviewMsg{key: "acme/shop#412", rev: m.Reviewer.Stored("acme/shop#412")})
 	keys("S", "x")
 	shot("review", 31)
-	keys("esc", "esc", "5")
+	keys("esc", "esc", "4")
 	shot("my-prs", 14)
 
 	keys("j", "enter")
@@ -86,7 +83,7 @@ func TestScreenshots(t *testing.T) {
 	m.status = ""
 	shot("conflicts", 25)
 
-	keys("esc", "4", "enter")
+	keys("esc", "3", "enter")
 	m.job.planLoading = false
 	m.job.plan = &uitest.IssuePlan{Change: "gift-wrapping", PRs: []uitest.PlanPR{
 		{IssuePR: github.IssuePR{Number: 405, Title: "feat: offer gift wrapping in the cart"}, Status: "merged, in the checkout", Has: true},
@@ -134,10 +131,14 @@ func demoModel(t *testing.T) *model {
 	prs := &prlist.List{Me: "sam", Reviewer: reviewer, Members: map[string]bool{"mira": true, "jonas": true}}
 	api := pr(96, "fix: return 409 when a voucher was used already", "lee", 26*time.Hour)
 	api.Repo = "acme/api"
+	saved := pr(412, "feat: pay with a saved card", "mira", 12*time.Minute)
+	saved.Reviews = &github.Reviews{}
+	session := pr(407, "fix: keep the cart when the session expires", "jonas", 3*time.Hour)
+	session.Reviews = &github.Reviews{Count: 1}
+	address := pr(415, "refactor: one address form for checkout and account", "priya", 5*time.Hour)
+	address.Reviews = &github.Reviews{}
 	prs.Seed(map[string][]github.PR{"": {
-		pr(412, "feat: pay with a saved card", "mira", 12*time.Minute),
-		pr(407, "fix: keep the cart when the session expires", "jonas", 3*time.Hour),
-		pr(415, "refactor: one address form for checkout and account", "priya", 5*time.Hour), api,
+		saved, session, address, api,
 	}}, []github.Approval{})
 
 	owner := github.OwnerGroup{Pattern: "src/checkout/", Owners: []string{"@acme/payments"}, Files: []string{"a", "b", "c"}}
@@ -168,20 +169,7 @@ func demoModel(t *testing.T) *model {
 	toTest := &totest.List{Me: "sam", Tester: tester, Board: &totest.Board{Owner: "acme", Number: 12, Status: "Ready for testing", Tested: "Ready for deployment"}}
 	toTest.Seed([]github.Issue{{Repo: "acme/shop", Number: 388, Title: "Customers can have an order gift-wrapped", Column: "Ready for testing"}})
 
-	board := tasks.New(d)
-	card := func(text string, to tasks.Status) {
-		id := board.Add("x")
-		if err := errors.Join(board.Edit(id, text, now), board.Move(id, to, 0)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	card("Plan the checkout rework\n\nSplit it so that payment can ship first", "todo")
-	card("Ask Jonas about the voucher API\ndue: tomorrow", "todo")
-	card("Write the release notes\ndue: today", "doing")
-	card("Pick a delivery slot, #398\n\nhttps://github.com/acme/shop/pull/398", "doing")
-	card("Book the train to the offsite", "done")
-
-	m := newModel(t.Context(), App{Agent: "Claude", Tasks: board, Hidden: queue.NewHidden(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: agent.LoadUsage(d)})
+	m := newModel(t.Context(), App{Agent: "Claude", Tasks: tasks.New(d), Hidden: queue.NewHidden(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: agent.LoadUsage(d)})
 	run(m, m.loadList(false))
 	run(m, m.loadMine(false))
 	run(m, m.loadBoard(false))

@@ -30,10 +30,11 @@ type nextModel struct {
 // next returns the queue, how many items you hid and how many old reviews
 // were left out.
 func (m *model) next() (items []queue.Item, hidden, old int) {
-	all, old := queue.Build(queue.Sources{
-		Mine: m.mine.items, Dropped: m.queue.dropped, Reviews: m.list.waiting, Issues: m.test.items,
-		Todo: m.tasks.columns[0], Doing: m.tasks.columns[1], Limit: m.tasks.limit,
-	}, time.Now())
+	s := queue.Sources{Mine: m.mine.items, Dropped: m.queue.dropped, Reviews: m.list.waiting, Issues: m.test.items}
+	if m.ShowTasks {
+		s.Todo, s.Doing, s.Limit = m.tasks.columns[0], m.tasks.columns[1], m.tasks.limit
+	}
+	all, old := queue.Build(s, time.Now())
 	for _, i := range all {
 		if m.queue.hidden[i.ID()] {
 			hidden++
@@ -166,7 +167,10 @@ func (m *model) nextView() (head, body, keys string) {
 			lines = append(lines, "", green.Render("✓ Nothing needs you right now."))
 		}
 	}
-	keys = "enter open · z hide until tomorrow · T add to tasks"
+	keys = "enter open · z hide until tomorrow"
+	if m.ShowTasks {
+		keys += " · T add to tasks"
+	}
 	if len(items) > 0 && items[sel].Task != nil {
 		keys = "enter show on the board · space " + map[tasks.Status]string{"todo": "start", "doing": "finish"}[items[sel].Task.Status] + " · z hide until tomorrow"
 	}
@@ -180,6 +184,8 @@ func (m *model) nextItem(it queue.Item, selected bool) string {
 	}
 	style := plain
 	switch it.Rank {
+	case queue.TeamNew, queue.TeamAgain:
+		style = yellow
 	case queue.Unblock:
 		style = green
 		if m.queue.dropped[it.Ref()] {
@@ -187,7 +193,7 @@ func (m *model) nextItem(it queue.Item, selected bool) string {
 		}
 	case queue.Broken:
 		style = red
-	case queue.Waiting:
+	case queue.Threads, queue.TeamReviewed, queue.OtherNew:
 		style = yellow
 	case queue.Due:
 		style = yellow

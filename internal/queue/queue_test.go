@@ -56,6 +56,11 @@ func TestBuild(t *testing.T) {
 			review(24, "draft", 1, func(i *prlist.Item) { i.IsDraft = true }),
 			review(25, "reviewed", 1, func(i *prlist.Item) { i.StatusKind = "posted" }),
 			review(26, "approved", 1, func(i *prlist.Item) { i.Approval = &github.Approval{} }),
+			review(28, "team, reviewed", 6, func(i *prlist.Item) { i.Team, i.Reviews = true, &github.Reviews{Count: 2} }),
+			review(29, "team, approved", 6, func(i *prlist.Item) { i.Team, i.Reviews = true, &github.Reviews{Count: 1, Approved: true} }),
+			review(32, "team, older", 3, func(i *prlist.Item) { i.Team, i.Reviews = true, &github.Reviews{} }),
+			review(33, "team, dismissed", 8, func(i *prlist.Item) { i.Team, i.Approval = true, &github.Approval{Dismissed: true} }),
+			review(34, "reviewed by one", 7, func(i *prlist.Item) { i.Reviews = &github.Reviews{Count: 1} }),
 			review(27, "approved, pushed", 9, func(i *prlist.Item) { i.Approval = &github.Approval{NewCommits: true} }),
 		},
 		Issues: []totest.Item{{Issue: github.Issue{Repo: "a/b", Number: 30, Title: "issue"}}, {Issue: github.Issue{Repo: "a/b", Number: 31, Title: "tested"}, StatusKind: "posted"}},
@@ -70,19 +75,24 @@ func TestBuild(t *testing.T) {
 		}
 		return out
 	}
-	want := `ready: ready to merge
+	want := `team, older: no review yet
+teammate: to review
+team, dismissed: your approval was dismissed
+ready: ready to merge
 behind: only behind its base branch
 dropped: dropped out of the merge queue · checks failing
 failing: checks failing
 threads: 2 unresolved threads
-teammate: to review
-approved, pushed: new commits since you approved
+team, reviewed: 2 people reviewed it
 older: to review
 newer: to review
 late: overdue
 today: due today
 doing: you are on it
 issue: to test
+reviewed by one: 1 person reviewed it
+approved, pushed: new commits since you approved
+team, approved: has its approvals already
 next: next up
 `
 	if got := list(); got != want {
@@ -94,6 +104,25 @@ next: next up
 	s.Limit = 2
 	if got := list(); strings.Contains(got, "next up") {
 		t.Error("doing is full: no new task should start")
+	}
+}
+
+// Someone else's review moves a PR down, but doesn't bring it back.
+func TestReviewID(t *testing.T) {
+	p := prlist.Item{PR: pr(1, "a", 1), Team: true}
+	p.Reviews = &github.Reviews{}
+	id := func() string {
+		items, _ := Build(Sources{Reviews: []prlist.Item{p}}, now)
+		return items[0].ID()
+	}
+	before := id()
+	p.Reviews = &github.Reviews{Count: 1}
+	if got := id(); got != before {
+		t.Errorf("ID went from %q to %q", before, got)
+	}
+	p.Approval = &github.Approval{Dismissed: true}
+	if id() == before {
+		t.Error("a dismissed approval is another reason")
 	}
 }
 

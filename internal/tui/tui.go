@@ -41,6 +41,8 @@ type App struct {
 	Notify   func(title, body string) // desktop notification, nil = off
 	Agent    string                   // its name, like Claude
 	Usage    *agent.UsageTracker
+
+	ShowTasks bool // the task board, and tasks in the queue; off for now
 }
 
 // Run shows the app until the user quits or ctx is cancelled.
@@ -268,11 +270,11 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		m.before, m.screen, m.helpTop = m.screen, helpScreen, 0
 		return nil
 	}
-	if k.String() == "T" && !typing && !m.prompting() {
+	if k.String() == "T" && m.ShowTasks && !typing && !m.prompting() {
 		m.addTask()
 		return nil
 	}
-	views := []screen{nextScreen, tasksScreen, listScreen, testScreen, mineScreen}
+	views := m.views()
 	if at := slices.Index(views, m.screen); at >= 0 && !typing {
 		m.loadTasks() // another open app may have changed them
 		switch k.String() {
@@ -283,7 +285,9 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 			m.screen = views[(at+len(views)-1)%len(views)]
 			return nil
 		case "1", "2", "3", "4", "5":
-			m.screen = views[k.String()[0]-'1']
+			if i := int(k.String()[0] - '1'); i < len(views) {
+				m.screen = views[i]
+			}
 			return nil
 		}
 	}
@@ -429,6 +433,14 @@ func (m *model) busy() bool {
 	return false
 }
 
+// views are the tabs, in order.
+func (m *model) views() []screen {
+	if m.ShowTasks {
+		return []screen{nextScreen, tasksScreen, listScreen, testScreen, mineScreen}
+	}
+	return []screen{nextScreen, listScreen, testScreen, mineScreen}
+}
+
 // menu is the header of the lists: the views, the current one highlighted.
 func (m *model) menu() string {
 	ready := 0
@@ -443,7 +455,12 @@ func (m *model) menu() string {
 		}
 		return faint.Render(" " + text + " ")
 	}
-	menu := tab(nextScreen, "1 Queue") + " " + tab(tasksScreen, "2 Tasks") + " " + tab(listScreen, "3 To review") + " " + tab(testScreen, "4 To test") + " " + tab(mineScreen, "5 My PRs")
+	names := map[screen]string{nextScreen: "Queue", tasksScreen: "Tasks", listScreen: "To review", testScreen: "To test", mineScreen: "My PRs"}
+	var tabs []string
+	for i, s := range m.views() {
+		tabs = append(tabs, tab(s, fmt.Sprintf("%d %s", i+1, names[s])))
+	}
+	menu := strings.Join(tabs, " ")
 	if ready > 0 {
 		menu += green.Render(fmt.Sprintf(" ✓ %d ready to merge", ready))
 	}

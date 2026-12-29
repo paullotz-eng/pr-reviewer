@@ -21,6 +21,7 @@ type PR struct {
 	UpdatedAt time.Time
 	URL       string
 	IsDraft   bool
+	Reviews   *Reviews // nil = not looked up, see AddReviews
 }
 
 // Key identifies the PR in maps and the review store.

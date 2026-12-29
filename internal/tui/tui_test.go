@@ -99,7 +99,7 @@ esac
 	}
 	toTest := &totest.List{Me: "me", Tester: tester, Board: &totest.Board{Owner: "acme", Number: 12, Status: "Ready", Tested: "Deploy"}}
 	toTest.Seed([]github.Issue{{Repo: "acme/shop", Number: 9, Title: "Notice", Column: "Ready"}})
-	m = newModel(t.Context(), App{Agent: "Claude", Tasks: tasks.New(d), Hidden: queue.NewHidden(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer})
+	m = newModel(t.Context(), App{Agent: "Claude", ShowTasks: true, Tasks: tasks.New(d), Hidden: queue.NewHidden(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer})
 	m.screen = listScreen // most tests start there
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	run(m, m.loadList(false))
@@ -526,7 +526,25 @@ func TestShortcutsInReadme(t *testing.T) {
 	}
 	m, _ := newTestModel(t)
 	press(m, "?")
-	shows(t, m, "Keyboard shortcuts", "switch between Queue, Tasks, To review, To test and My PRs")
+	shows(t, m, "Keyboard shortcuts", "switch between Queue, To review, To test and My PRs")
+}
+
+// Without the board there is no trace of tasks, also not of stored ones.
+func TestNoTasks(t *testing.T) {
+	m, _ := newTestModel(t)
+	m.ShowTasks = false
+	m.Tasks.Add("Buy milk")
+	press(m, "T")
+	if n := len(m.Tasks.Column("todo")); n != 1 {
+		t.Errorf("%d tasks, want 1: T is off", n)
+	}
+	press(m, "1", "5")
+	raw := strings.ToLower(ansi.Strip(shows(t, m, "1 Queue", "2 To review", "3 To test", "4 My PRs", "4 things for you")))
+	if strings.Contains(raw, "task") || strings.Contains(raw, "milk") {
+		t.Errorf("tasks show:\n%s", raw)
+	}
+	press(m, "2")
+	shows(t, m, "2 pull requests")
 }
 
 func TestTasks(t *testing.T) {

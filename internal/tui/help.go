@@ -8,7 +8,7 @@ import (
 )
 
 // The list of keyboard shortcuts, opened with ?. README.md has the same list;
-// a test compares them.
+// a test compares them. The keys for tasks aren't in it while App.ShowTasks is off.
 
 type shortcut struct{ keys, does string }
 
@@ -26,28 +26,14 @@ var shortcuts = []struct {
 		{"q, ctrl+c", "quit"},
 	}},
 	{"Lists", []shortcut{
-		{"tab, 1 to 5", "switch between Queue, Tasks, To review, To test and My PRs"},
+		{"tab, 1 to 4", "switch between Queue, To review, To test and My PRs"},
 		{"enter, l, →", "open the PR or issue"},
 		{"r", "refresh from GitHub (also happens every minute)"},
-		{"T", "add the PR or issue to your tasks, also when it is open"},
 	}},
 	{"Queue", []shortcut{
 		{"enter, l, →", "open it where you can act on it"},
 		{"z", "hide it until tomorrow, or until there is another reason"},
 		{"Z", "show what you hid"},
-		{"space", "start or finish the selected task"},
-	}},
-	{"Tasks", []shortcut{
-		{"n", "add a task"},
-		{"h / l, ← / →", "go to the column on the left / right"},
-		{"space", "start the task, then finish it"},
-		{"H / L", "move the task a column left / right"},
-		{"J / K", "move the task down / up in its column"},
-		{"enter, e", "edit its title, due date and notes in your $EDITOR"},
-		{"o", "open its PR or issue, or the first link in it"},
-		{"d", "delete the task (asks first)"},
-		{"D", "delete all finished tasks (asks first)"},
-		{"+ / -", "raise / lower the limit of tasks in Doing"},
 	}},
 	{"To review", []shortcut{
 		{"/", "filter as you type; enter searches GitHub, esc clears"},
