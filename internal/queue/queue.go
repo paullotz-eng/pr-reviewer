@@ -29,7 +29,7 @@ const (
 	OtherNew                  // anyone else's PR that nobody reviewed yet, or that lost your approval
 	Due                       // tasks due today or before
 	Doing                     // tasks you started
-	Test                      // issues to test
+	Test                      // issues to test that someone else solved
 	OtherReviewed             // anyone else's PR that others reviewed
 	Approved                  // PRs that don't need your review to merge
 	StartNew                  // the next task, while there is room for one
@@ -140,7 +140,7 @@ func Build(s Sources, now time.Time) (items []Item, old int) {
 		}
 	}
 	for _, is := range s.Issues {
-		if is.StatusKind != "posted" {
+		if is.StatusKind != "posted" && !is.Mine {
 			items = append(items, Item{Rank: Test, Title: is.Title, Why: "to test", Issue: &is})
 		}
 	}

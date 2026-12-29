@@ -168,6 +168,9 @@ func (m *model) testItem(is totest.Item, selected bool) string {
 	for _, a := range is.Assignees {
 		meta = append(meta, faint.Render("@"+clean(a)))
 	}
+	if is.Mine {
+		meta = append(meta, faint.Render("you solved it"))
+	}
 	text, kind := is.Status, is.StatusKind
 	if m.testing == is.Key() {
 		text, kind = "testing…", "running"

@@ -106,7 +106,8 @@ type line struct {
 	Draft    bool      `json:"draft,omitempty"`
 	Approved bool      `json:"approvedByMe,omitempty"`
 	Column   string    `json:"column,omitempty"`
-	Status   string    `json:"status,omitempty"` // of the agent's review or test
+	Solved   bool      `json:"solvedByMe,omitempty"` // so someone else should test it
+	Status   string    `json:"status,omitempty"`     // of the agent's review or test
 	Updated  time.Time `json:"updated,omitzero"`
 }
 
@@ -120,7 +121,7 @@ func mineLine(i prlist.MineItem) line {
 }
 
 func issueLine(i totest.Item) line {
-	return line{Ref: i.Key(), Kind: "issue", Title: i.Title, URL: i.URL, Column: i.Column, Status: i.Status}
+	return line{Ref: i.Key(), Kind: "issue", Title: i.Title, URL: i.URL, Column: i.Column, Solved: i.Mine, Status: i.Status}
 }
 
 func (a App) run(ctx context.Context, args []string) (any, error) {

@@ -63,10 +63,11 @@ func TestBuild(t *testing.T) {
 			review(34, "reviewed by one", 7, func(i *prlist.Item) { i.Reviews = &github.Reviews{Count: 1} }),
 			review(27, "approved, pushed", 7, func(i *prlist.Item) { i.Approval = &github.Approval{NewCommits: true} }),
 		},
-		Issues: []totest.Item{{Issue: github.Issue{Repo: "a/b", Number: 30, Title: "issue"}}, {Issue: github.Issue{Repo: "a/b", Number: 31, Title: "tested"}, StatusKind: "posted"}},
-		Doing:  []tasks.Card{{ID: "x", Title: "doing"}, {ID: "y", Title: "doing, about #20", Link: tasks.Link{Ref: "a/b#20"}}},
-		Todo:   []tasks.Card{{ID: "1", Title: "today", Due: "2026-12-28"}, {ID: "2", Title: "next", Due: "2026-12-29"}, {ID: "3", Title: "late", Due: "2026-12-01"}, {ID: "4", Title: "after"}},
-		Limit:  3,
+		Issues: []totest.Item{{Issue: github.Issue{Repo: "a/b", Number: 30, Title: "issue"}}, {Issue: github.Issue{Repo: "a/b", Number: 31, Title: "tested"}, StatusKind: "posted"},
+			{Issue: github.Issue{Repo: "a/b", Number: 35, Title: "solved by you"}, Mine: true}},
+		Doing: []tasks.Card{{ID: "x", Title: "doing"}, {ID: "y", Title: "doing, about #20", Link: tasks.Link{Ref: "a/b#20"}}},
+		Todo:  []tasks.Card{{ID: "1", Title: "today", Due: "2026-12-28"}, {ID: "2", Title: "next", Due: "2026-12-29"}, {ID: "3", Title: "late", Due: "2026-12-01"}, {ID: "4", Title: "after"}},
+		Limit: 3,
 	}
 	list := func() (out string) {
 		items, _ := Build(s, now)

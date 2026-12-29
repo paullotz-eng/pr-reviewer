@@ -209,7 +209,7 @@ Within a rank, the PR that is open longest comes first:
 5. PRs of yours with unresolved threads or requested changes
 6. Your team's PRs that someone reviewed, but that aren't approved yet
 7. Other PRs that nobody reviewed yet, or where your approval was dismissed
-8. Issues to test
+8. Issues to test that someone else solved
 9. Other PRs that someone reviewed already
 10. PRs that don't need you to merge: they have their approvals, or got new commits
     since you approved
@@ -218,7 +218,7 @@ Reviews by bots and by the author don't count. If GitHub doesn't say who reviewe
 PR, it ranks as not reviewed.
 
 What waits for someone else isn't there: your PRs that only miss an approval,
-drafts, and PRs you posted a review on or approved. PRs to review
+issues solved by a PR of yours (To test still lists them), drafts, and PRs you posted a review on or approved. PRs to review
 without an update for 7 days are only counted; your own always stay. A line disappears when it is dealt with;
 `z` hides it until tomorrow, or until there is another reason for it; `x` hides it
 until you put it back.

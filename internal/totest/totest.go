@@ -58,6 +58,7 @@ func (b *Board) toTest(issues []github.Issue, me string) []github.Issue {
 type Item struct {
 	github.Issue
 	Status, StatusKind string
+	Mine               bool // you solved it, so someone else should test it
 }
 
 // List loads the board's issues and caches them.
@@ -93,6 +94,7 @@ func (l *List) Load(ctx context.Context, refresh bool) ([]Item, error) {
 	items := make([]Item, len(issues))
 	for i, is := range issues {
 		items[i] = Item{Issue: is}
+		items[i].Mine = l.Me != "" && slices.ContainsFunc(is.Solvers, func(s string) bool { return strings.EqualFold(s, l.Me) })
 		items[i].Status, items[i].StatusKind = Status(l.Tester, is.Key())
 	}
 	return items, nil
@@ -120,6 +122,14 @@ func (l *List) list(ctx context.Context, refresh bool) ([]github.Issue, error) {
 		return slices.Clone(issues), nil
 	}
 	fresh = l.Board.toTest(fresh, l.Me)
+	if err := github.AddSolvers(ctx, fresh); err != nil { // the list is still useful without
+		log.Printf("looking up who solved the issues: %v", err)
+		for i, is := range fresh {
+			if at := slices.IndexFunc(issues, func(old github.Issue) bool { return old.Key() == is.Key() }); at >= 0 {
+				fresh[i].Solvers = issues[at].Solvers
+			}
+		}
+	}
 	l.Seed(fresh)
 	return slices.Clone(fresh), nil
 }

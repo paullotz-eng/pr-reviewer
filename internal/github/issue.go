@@ -19,7 +19,8 @@ type Issue struct {
 	State     string // OPEN or CLOSED
 	URL       string
 	Assignees []string
-	Column    string // its Status on the project board, "" if not read from one
+	Column    string   // its Status on the project board, "" if not read from one
+	Solvers   []string // who wrote its PRs, nil = not looked up, see AddSolvers
 }
 
 // Key identifies the issue: "owner/name#12". Issues and PRs share their
