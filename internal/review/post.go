@@ -64,7 +64,7 @@ func (r *Reviewer) Submit(ctx context.Context, repo string, n int, event, summar
 	}
 	url, err := github.SubmitReview(ctx, repo, n, rev.HeadSHA, event, summary, comments)
 	if err != nil {
-		return "", fmt.Errorf("failed: %w", err)
+		return "", fmt.Errorf("nothing was submitted: %w", err)
 	}
 	log.Printf("submitted %s review on %s with %d comments: %s", event, key, len(comments), url)
 	r.learn(key, rev, bodies, true)

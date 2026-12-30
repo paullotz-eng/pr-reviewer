@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -49,7 +51,8 @@ func PostComment(ctx context.Context, repo string, n int, commitID string, c Com
 }
 
 // SubmitReview posts one GitHub review with all comments: inline ones on their
-// lines, the rest appended to the review body. event is APPROVE, COMMENT or
+// lines, the rest appended to the review body, as are all if GitHub rejects
+// the lines. event is APPROVE, COMMENT or
 // REQUEST_CHANGES. It returns the review's URL.
 func SubmitReview(
 	ctx context.Context, repo string, n int, commitID, event, body string, comments []Comment,
@@ -81,6 +84,15 @@ func SubmitReview(
 	})
 	out, err := gh(ctx, payload, "api", "-X", "POST",
 		fmt.Sprintf("repos/%s/pulls/%d/reviews", repo, n), "--input", "-")
+	if err != nil && len(inline) > 0 && strings.Contains(err.Error(), "HTTP 422") {
+		// A 422 posted nothing, so this can't post anything twice.
+		log.Printf("submitting the review of %s without comments on lines: %v", Key(repo, n), err)
+		general := slices.Clone(comments)
+		for i := range general {
+			general[i].Inline = false
+		}
+		return SubmitReview(ctx, repo, n, commitID, event, body, general)
+	}
 	if err != nil {
 		return "", err
 	}

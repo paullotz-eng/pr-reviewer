@@ -3,7 +3,9 @@ package github
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"os/exec"
 	"strconv"
@@ -52,9 +54,33 @@ func gh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 			return nil, limited
 		}
 		command := strings.Join(args[:min(2, len(args))], " ")
-		return nil, fmt.Errorf("gh %s: %v: %s", command, err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("gh %s: %v: %s%s", command, err, strings.TrimSpace(stderr.String()), reasons(out))
 	}
 	return out, nil
+}
+
+// reasons reads why GitHub refused a request from its response: gh only
+// prints "Unprocessable Entity" for some.
+func reasons(out []byte) string {
+	var res struct{ Errors []json.RawMessage }
+	if json.Unmarshal(out, &res) != nil {
+		return ""
+	}
+	var all []string
+	for _, raw := range res.Errors {
+		var text string
+		var detail struct{ Message, Resource, Field, Code string }
+		if json.Unmarshal(raw, &text) != nil && json.Unmarshal(raw, &detail) == nil {
+			text = cmp.Or(detail.Message, strings.TrimSpace(detail.Resource+" "+detail.Field+" "+detail.Code))
+		}
+		if text != "" {
+			all = append(all, text)
+		}
+	}
+	if all == nil {
+		return ""
+	}
+	return ": " + strings.Join(all, ", ")
 }
 
 // CurrentUser returns your GitHub login.
