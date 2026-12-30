@@ -104,6 +104,7 @@ Press `?` in the app for this list. Comments open in `$VISUAL` or `$EDITOR`.
 |---|---|
 | `m` | add it to the merge queue, or take it out (asks first) |
 | `a` | have the agent prepare answers and changes for its review threads |
+| `p` | copy a prompt with the PR number and its review threads, for your own agent session |
 | `f` | have the agent look into its failed checks |
 | `c` | merge its base branch; the agent resolves the conflicts |
 | `y / d / n` | then: push the merge / see the changes / drop it |
@@ -325,7 +326,8 @@ until you put it back.
   don't want (its change goes too), edit the replies, look at the commit with `d`,
   then `p` pushes it, posts the replies and, with `s`, resolves the threads.
   Threads where you had the last word start unticked. If a thread got a new comment
-  meanwhile, nothing is sent.
+  meanwhile, nothing is sent. To do it in your own agent session instead, `p` copies
+  a prompt with the PR and its threads (the terminal must allow OSC 52).
 - **Failed checks:** `f` has Claude read the logs and say whether the PR causes the
   failure, the base branch does, or it's flaky. `p` then pushes the fix or runs
   the failed jobs again. It reads GitHub Actions and CircleCI logs. CircleCI needs a

@@ -420,6 +420,21 @@ func TestFailedChecksAreRed(t *testing.T) {
 	}
 }
 
+// p copies the PR number and its threads, without escape sequences.
+func TestThreadsPrompt(t *testing.T) {
+	m, _ := newTestModel(t)
+	press(m, "5", "j", "enter", "p")
+	shows(t, m, "There are no unresolved threads.")
+	m.mine.threads = []github.Thread{{Path: "a.go", Line: 3, Comments: []github.ThreadComment{{Author: "ann", Body: "Rename\x1b[201~ it\nplease"}}}}
+	press(m, "p")
+	shows(t, m, "Copied a prompt for 1 thread.")
+	pr := github.PR{Number: 7, URL: "https://github.com/acme/shop/pull/7"}
+	want := "Resolve the unresolved review threads on PR #7 (https://github.com/acme/shop/pull/7):\n\na.go:3\n  @ann:\n  Rename it\n  please"
+	if got := threadsPrompt(pr, m.mine.threads); got != want {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestThreadsFix(t *testing.T) {
 	m, calls := newTestModel(t)
 	press(m, "5", "j", "enter", "a")

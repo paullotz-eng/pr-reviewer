@@ -63,6 +63,7 @@ var shortcuts = []struct {
 	{"One of my PRs", []shortcut{
 		{"m", "add it to the merge queue, or take it out (asks first)"},
 		{"a", "have the agent prepare answers and changes for its review threads"},
+		{"p", "copy a prompt with the PR number and its review threads, for your own agent session"},
 		{"f", "have the agent look into its failed checks"},
 		{"c", "merge its base branch; the agent resolves the conflicts"},
 		{"y / d / n", "then: push the merge / see the changes / drop it"},

@@ -189,6 +189,18 @@ func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		return m.openFix(pr.PR, threadsFix)
+	case "p":
+		switch {
+		case l.threadsLoading:
+			m.status = "The review threads are still loading."
+		case l.threadsErr != nil:
+			m.status = "The review threads couldn't be loaded: r tries again."
+		case len(l.threads) == 0:
+			m.status = "There are no unresolved threads."
+		default:
+			m.status = "Copied a prompt for " + plural(len(l.threads), "thread") + "."
+			return tea.SetClipboard(threadsPrompt(pr.PR, l.threads))
+		}
 	case "f":
 		if pr.Checks != "FAILURE" && pr.Checks != "ERROR" && m.fixes[pr.Key()+" "+string(checksFix)] == nil {
 			m.status = "No check has failed."
@@ -206,6 +218,22 @@ func (m *model) minePRKey(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// threadsPrompt asks a coding agent to resolve the threads, to paste in its session.
+func threadsPrompt(pr github.PR, threads []github.Thread) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Resolve the unresolved review threads on PR #%d (%s):", pr.Number, clean(pr.URL))
+	for _, t := range threads {
+		fmt.Fprintf(&b, "\n\n%s:%d", oneLine(t.Path), t.Line)
+		if t.Outdated {
+			b.WriteString(" (outdated)")
+		}
+		for _, c := range t.Comments {
+			b.WriteString("\n  @" + oneLine(c.Author) + ":\n" + indent(strings.TrimSpace(clean(c.Body)), "  "))
+		}
+	}
+	return b.String()
+}
+
 func (m *model) minePRView() (head, body, keys string) {
 	l := &m.mine
 	keys = "j/k scroll · v self-review · u UI test · r refresh · o browser · ? all keys · esc back"
@@ -220,7 +248,7 @@ func (m *model) minePRView() (head, body, keys string) {
 		text string
 	}{
 		{pr.MergeState == "DIRTY", "c resolve conflicts"}, {pr.MergeState == "BEHIND", "c update"},
-		{pr.Checks == "FAILURE" || pr.Checks == "ERROR", "f failed checks"}, {pr.Unresolved > 0, "a answer threads"},
+		{pr.Checks == "FAILURE" || pr.Checks == "ERROR", "f failed checks"}, {pr.Unresolved > 0, "a answer threads · p copy prompt"},
 		{pr.HasQueue, "m merge queue"},
 	} {
 		if k.on {
@@ -321,7 +349,7 @@ func (m *model) minePRLines(pr prlist.MineItem) []string {
 	case len(l.threads) == 0:
 		add(faint.Render("No unresolved review threads."))
 	default:
-		add(bold.Render(plural(len(l.threads), "unresolved thread")) + faint.Render("  (a has "+m.Agent+" prepare answers)"))
+		add(bold.Render(plural(len(l.threads), "unresolved thread")) + faint.Render("  (a has "+m.Agent+" prepare answers, p copies a prompt)"))
 	}
 	for _, t := range l.threads {
 		add("")
