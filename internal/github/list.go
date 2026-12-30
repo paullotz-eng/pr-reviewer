@@ -14,61 +14,18 @@ import (
 // PRs where your review is requested. With a query: a GitHub search within the
 // repo or org.
 func ListPRs(ctx context.Context, repo, org, query string, limit int) ([]PR, error) {
-	if query != "" {
-		// The search API takes the query as typed. `gh search prs` would quote
-		// any word after a colon, so "Improvement #69597: Bulk invoice" broke.
-		q := "is:pr is:open " + query
-		switch {
-		case repo != "":
-			q += " repo:" + repo
-		case org != "":
-			q += " org:" + org
-		}
-		return searchPRs(ctx, q, limit)
+	// The search API takes the query as typed. `gh search prs` would quote
+	// any word after a colon, so "Improvement #69597: Bulk invoice" broke.
+	q := "is:pr is:open"
+	switch {
+	case query != "":
+		q += " " + query + scope(repo, org)
+	case repo != "":
+		q += scope(repo, "")
+	default:
+		q += " review-requested:@me"
 	}
-	args := []string{
-		"search", "prs",
-		"--state=open", "--sort=created", "--order=desc",
-		"--limit", strconv.Itoa(limit),
-		"--json", "number,title,author,createdAt,updatedAt,url,isDraft,repository",
-	}
-	if repo != "" {
-		args = append(args, "--repo", repo)
-	} else {
-		args = append(args, "--review-requested=@me")
-	}
-	out, err := gh(ctx, nil, args...)
-	if err != nil {
-		return nil, err
-	}
-
-	var raw []struct {
-		Number     int       `json:"number"`
-		Title      string    `json:"title"`
-		CreatedAt  time.Time `json:"createdAt"`
-		UpdatedAt  time.Time `json:"updatedAt"`
-		URL        string    `json:"url"`
-		IsDraft    bool      `json:"isDraft"`
-		Author     struct{ Login string }
-		Repository struct{ NameWithOwner string }
-	}
-	if err := json.Unmarshal(out, &raw); err != nil {
-		return nil, err
-	}
-	prs := make([]PR, len(raw))
-	for i, r := range raw {
-		prs[i] = PR{
-			Repo:      r.Repository.NameWithOwner,
-			Number:    r.Number,
-			Title:     r.Title,
-			Author:    r.Author.Login,
-			CreatedAt: r.CreatedAt,
-			UpdatedAt: r.UpdatedAt,
-			URL:       r.URL,
-			IsDraft:   r.IsDraft,
-		}
-	}
-	return prs, nil
+	return searchPRs(ctx, q, limit)
 }
 
 // TeamPRs returns open, non-draft PRs by members, within repo or else org.
@@ -104,44 +61,50 @@ func TeamPRs(ctx context.Context, repo, org string, members map[string]bool) ([]
 }
 
 // searchPRs runs one search API query, newest first, returning at most limit
-// PRs (the API caps a page at 100).
+// PRs.
 func searchPRs(ctx context.Context, query string, limit int) ([]PR, error) {
-	out, err := gh(ctx, nil, "api", "-X", "GET", "search/issues",
-		"-f", "q="+query, "-f", "sort=created", "-f", "order=desc",
-		"-f", "per_page="+strconv.Itoa(min(limit, 100)))
-	if err != nil {
-		return nil, err
-	}
-	var res struct {
-		Items []struct {
-			Number        int       `json:"number"`
-			Title         string    `json:"title"`
-			CreatedAt     time.Time `json:"created_at"`
-			UpdatedAt     time.Time `json:"updated_at"`
-			HTMLURL       string    `json:"html_url"`
-			Draft         bool      `json:"draft"`
-			RepositoryURL string    `json:"repository_url"`
-			User          struct{ Login string }
+	const perPage = 100 // the API's maximum
+	var prs []PR
+	for page := 1; len(prs) < limit; page++ {
+		out, err := gh(ctx, nil, "api", "-X", "GET", "search/issues",
+			"-f", "q="+query, "-f", "sort=created", "-f", "order=desc",
+			"-f", "per_page="+strconv.Itoa(min(limit, perPage)), "-f", "page="+strconv.Itoa(page))
+		if err != nil {
+			return nil, err
+		}
+		var res struct {
+			Items []struct {
+				Number        int       `json:"number"`
+				Title         string    `json:"title"`
+				CreatedAt     time.Time `json:"created_at"`
+				UpdatedAt     time.Time `json:"updated_at"`
+				HTMLURL       string    `json:"html_url"`
+				Draft         bool      `json:"draft"`
+				RepositoryURL string    `json:"repository_url"`
+				User          struct{ Login string }
+			}
+		}
+		if err := json.Unmarshal(out, &res); err != nil {
+			return nil, err
+		}
+		for _, it := range res.Items {
+			_, repo, _ := strings.Cut(it.RepositoryURL, "/repos/")
+			prs = append(prs, PR{
+				Repo:      repo,
+				Number:    it.Number,
+				Title:     it.Title,
+				Author:    it.User.Login,
+				CreatedAt: it.CreatedAt,
+				UpdatedAt: it.UpdatedAt,
+				URL:       it.HTMLURL,
+				IsDraft:   it.Draft,
+			})
+		}
+		if len(res.Items) < perPage {
+			break
 		}
 	}
-	if err := json.Unmarshal(out, &res); err != nil {
-		return nil, err
-	}
-	prs := make([]PR, len(res.Items))
-	for i, it := range res.Items {
-		_, repo, _ := strings.Cut(it.RepositoryURL, "/repos/")
-		prs[i] = PR{
-			Repo:      repo,
-			Number:    it.Number,
-			Title:     it.Title,
-			Author:    it.User.Login,
-			CreatedAt: it.CreatedAt,
-			UpdatedAt: it.UpdatedAt,
-			URL:       it.HTMLURL,
-			IsDraft:   it.Draft,
-		}
-	}
-	return prs, nil
+	return prs[:min(limit, len(prs))], nil
 }
 
 // MergePRs combines PR lists without duplicates, newest first.

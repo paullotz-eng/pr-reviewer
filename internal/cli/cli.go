@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"worklist/internal/github"
@@ -287,14 +288,18 @@ func (a App) issues(ctx context.Context) ([]totest.Item, error) {
 }
 
 func (a App) queueItems(ctx context.Context) ([]queue.Item, error) {
-	prs, mine := a.Lists()
-	reviews, err1 := prs.Load(ctx, prlist.Filter{}, true)
-	own, err2 := mine.Load(ctx, true)
+	var reviews []prlist.Item
+	var own []prlist.MineItem
 	var issues []totest.Item
-	var err3 error
+	var err1, err2, err3 error
+	var wg sync.WaitGroup
 	if a.ToTest.Board != nil {
-		issues, err3 = a.issues(ctx)
+		wg.Go(func() { issues, err3 = a.issues(ctx) })
 	}
+	prs, mine := a.Lists()
+	wg.Go(func() { reviews, err1 = prs.Load(ctx, prlist.Filter{}, true) })
+	own, err2 = mine.Load(ctx, true)
+	wg.Wait()
 	start, busy := a.ToTest.Next()
 	items, _ := queue.Build(queue.Sources{Mine: own, Reviews: reviews, Issues: issues, Start: start, Busy: busy}, time.Now())
 	return items, errors.Join(err1, err2, err3)

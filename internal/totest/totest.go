@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"worklist/internal/db"
 	"worklist/internal/github"
 	"worklist/internal/uitest"
 )
@@ -108,6 +109,45 @@ type List struct {
 	issues []github.Issue // nil = not loaded yet
 	start  []github.Issue // what you can start
 	busy   int            // how many issues you are working on
+	loaded time.Time      // when the board was last loaded from GitHub
+	saved  *db.Table[savedBoard]
+}
+
+// savedBoard is the board's issues as saved, to show at the next start.
+type savedBoard struct {
+	At            time.Time
+	Issues, Start []github.Issue
+	Busy          int
+}
+
+// savedKey names the board with its settings: with others, the issues differ.
+func (l *List) savedKey() string { return fmt.Sprintf("board %s %+v", l.Me, *l.Board) }
+
+// Restore fills the cache with the issues saved in d, if there are any, and
+// saves them there from now on.
+func (l *List) Restore(d *db.DB) bool {
+	if l.Board == nil {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.saved = db.NewTable[savedBoard](d, "lists")
+	s := l.saved.Get(l.savedKey())
+	if s == nil {
+		return false
+	}
+	l.issues, l.start, l.busy, l.loaded = s.Issues, s.Start, s.Busy, s.At
+	return true
+}
+
+// Loaded is when the board was last loaded from GitHub, zero = not yet.
+func (l *List) Loaded() time.Time {
+	if l == nil {
+		return time.Time{}
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.loaded
 }
 
 // Seed fills the cache, so tests don't call GitHub.
@@ -192,7 +232,12 @@ func (l *List) list(ctx context.Context, refresh bool) ([]github.Issue, error) {
 			}
 		}
 	}
-	l.Seed(fresh)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.issues, l.loaded = fresh, time.Now()
+	if l.saved != nil {
+		l.saved.Put(l.savedKey(), &savedBoard{l.loaded, l.issues, l.start, l.busy})
+	}
 	return slices.Clone(fresh), nil
 }
 

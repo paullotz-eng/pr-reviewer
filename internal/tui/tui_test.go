@@ -639,3 +639,25 @@ func TestQueueEmpty(t *testing.T) {
 		t.Error("it can't know that")
 	}
 }
+
+// What was saved shows at once, still loading, and what changed since is no news.
+func TestSaved(t *testing.T) {
+	m, _ := newTestModel(t)
+	var news []string
+	m.Notify = func(title, _ string) { news = append(news, title) }
+	items := slices.Clone(m.mine.items)
+	m.mine.items, m.known = nil, nil
+	press(m, "1")
+	old := items[0]
+	old.Ready = prlist.Readiness{Text: "needs 1 approval"}
+	m.Update(savedMsg{mineMsg{items: []prlist.MineItem{old}}})
+	m.Update(savedMsg{m.loadList(false)()})
+	if len(m.mine.items) != 1 || len(m.list.waiting) != 2 || !m.list.loading {
+		t.Errorf("mine %d, to review %d, loading %v", len(m.mine.items), len(m.list.waiting), m.list.loading)
+	}
+	m.Update(mineMsg{items: items})
+	shows(t, m, "ready to merge")
+	if news != nil {
+		t.Errorf("news: %v", news)
+	}
+}

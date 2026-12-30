@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"worklist/internal/db"
 	"worklist/internal/github"
 	"worklist/internal/review"
 )
@@ -26,18 +27,67 @@ type Mine struct {
 	mu     sync.Mutex
 	prs    []github.MyPR         // nil = not loaded yet
 	merges map[string]mergeEntry // by PR key
+	loaded time.Time             // when prs was last loaded from GitHub
+	saved  *db.Table[savedMine]  // nil = not saved
+}
+
+// savedMine is your PRs as saved, to show at the next start.
+type savedMine struct {
+	At     time.Time
+	PRs    []github.MyPR
+	Merges map[string]mergeEntry
+}
+
+func (l *Mine) savedKey() string { return fmt.Sprintf("mine %s %s %s", l.Me, l.Org, l.Repo) }
+
+// Restore fills the cache with the PRs saved in d, if there are any, and saves
+// them there from now on.
+func (l *Mine) Restore(d *db.DB) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.saved = db.NewTable[savedMine](d, "lists")
+	s := l.saved.Get(l.savedKey())
+	if s == nil {
+		return false
+	}
+	l.prs, l.merges, l.loaded = s.PRs, s.Merges, s.At
+	return true
+}
+
+// Loaded is when your PRs were last loaded from GitHub, zero = not yet.
+func (l *Mine) Loaded() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.loaded
+}
+
+// save saves your PRs with what is known of their merge status, and forgets
+// the status of PRs that aren't open anymore.
+func (l *Mine) save() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	open := map[string]mergeEntry{}
+	for _, pr := range l.prs {
+		if e, ok := l.merges[pr.Key()]; ok {
+			open[pr.Key()] = e
+		}
+	}
+	l.merges = open
+	if l.saved != nil && !l.loaded.IsZero() {
+		l.saved.Put(l.savedKey(), &savedMine{l.loaded, l.prs, l.merges})
+	}
 }
 
 // mergeEntry is a PR's merge status, and the PR it was loaded for.
 type mergeEntry struct {
-	pr     github.MyPR
-	status github.MergeStatus
+	PR     github.MyPR
+	Status github.MergeStatus
 }
 
 // current reports whether the status still holds for pr. Resolving a thread
 // doesn't count as an update of the PR.
 func (e mergeEntry) current(pr github.MyPR) bool {
-	return e.pr.UpdatedAt.Equal(pr.UpdatedAt) && e.pr.Unresolved == pr.Unresolved && e.pr.ReviewDecision == pr.ReviewDecision
+	return e.PR.UpdatedAt.Equal(pr.UpdatedAt) && e.PR.Unresolved == pr.Unresolved && e.PR.ReviewDecision == pr.ReviewDecision
 }
 
 // MineItem is one of your PRs as shown in the list.
@@ -66,11 +116,15 @@ func (l *Mine) Seed(prs []github.MyPR) {
 // Load returns your open PRs, newest first: from the cache unless refresh is
 // set. If a refresh fails, the cached list is kept.
 func (l *Mine) Load(ctx context.Context, refresh bool) ([]MineItem, error) {
+	before := l.Loaded()
 	prs, err := l.list(ctx, refresh)
 	if err != nil {
 		return nil, err
 	}
 	merges := l.mergeStatuses(ctx, prs)
+	if !l.Loaded().Equal(before) { // with the merge statuses
+		l.save()
+	}
 	items := make([]MineItem, len(prs))
 	for i, pr := range prs {
 		items[i] = MineItem{MyPR: pr}
@@ -104,7 +158,7 @@ func (l *Mine) list(ctx context.Context, refresh bool) ([]github.MyPR, error) {
 		fresh = []github.MyPR{}
 	}
 	l.mu.Lock()
-	l.prs = fresh
+	l.prs, l.loaded = fresh, time.Now()
 	l.mu.Unlock()
 	return slices.Clone(fresh), nil
 }
@@ -131,7 +185,7 @@ func (l *Mine) mergeStatuses(ctx context.Context, prs []github.MyPR) map[string]
 		l.mu.Unlock()
 		if ok && e.current(pr) {
 			mu.Lock()
-			out[pr.Key()] = e.status
+			out[pr.Key()] = e.Status
 			mu.Unlock()
 			continue
 		}

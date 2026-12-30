@@ -417,6 +417,11 @@ The HTML report of that test:
   json_extract(data, '$.verdict') from reviews"`. Test reports and their
   screenshots go in `ui-tests/` next to it, the log in `worklist.log`. The app
   can be open in several windows: each sees what the others posted.
+- **Starting:** the lists show as they were last time, until they are refreshed. The
+  header says so when they are older than 5 minutes, for example offline.
+- **Rate limit:** GitHub allows 5000 GraphQL points an hour, shared by all tools with
+  your login; a refresh takes a handful. Once they are used up, the app shows the last
+  lists and the time GitHub takes requests again, and refreshes from then on.
 - **Stopping:** quitting stops running reviews and tests cleanly, ending their
   `claude` process and removing their checkout. Checkouts left behind by a hard
   kill are removed at the next start, once they are 20 minutes old.

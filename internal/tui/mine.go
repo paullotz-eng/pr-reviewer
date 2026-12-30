@@ -40,6 +40,12 @@ func (m *model) gotMine(msg mineMsg) {
 	if msg.err != nil {
 		return
 	}
+	l.set(msg.items)
+	m.news(msg.items)
+}
+
+// set shows items, those that can merge first.
+func (l *mineModel) set(items []prlist.MineItem) {
 	order := func(p prlist.MineItem) int {
 		switch {
 		case p.Ready.OK:
@@ -49,9 +55,8 @@ func (m *model) gotMine(msg mineMsg) {
 		}
 		return 1
 	}
-	slices.SortStableFunc(msg.items, func(a, b prlist.MineItem) int { return cmp.Compare(order(a), order(b)) })
-	l.items = msg.items
-	m.news(msg.items)
+	slices.SortStableFunc(items, func(a, b prlist.MineItem) int { return cmp.Compare(order(a), order(b)) })
+	l.items = items
 }
 
 func (m *model) mineKey(k tea.KeyPressMsg) tea.Cmd {

@@ -26,7 +26,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Errorf("missing config should be fine: %v", err)
 	}
 	os.WriteFile(path, []byte("nope = 1\n"), 0o600)
-	if err := loadConfig(fs, path); err == nil || !strings.Contains(err.Error(), ":1:") {
-		t.Errorf("unknown flag should fail with a line number: %v", err)
+	if err := loadConfig(fs, path); err == nil || !strings.Contains(err.Error(), ":1:") || !strings.Contains(err.Error(), "go install") {
+		t.Errorf("unknown flag should fail with a line number and what to do: %v", err)
 	}
 }

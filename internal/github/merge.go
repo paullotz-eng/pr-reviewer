@@ -1,8 +1,10 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -130,6 +132,12 @@ const mergeQuery = `query($owner: String!, $name: String!, $n: Int!) {
 // PRMergeStatus loads what a PR needs before it can merge, review-wise.
 func PRMergeStatus(ctx context.Context, repo string, n int) (MergeStatus, error) {
 	owner, name, _ := strings.Cut(repo, "/")
+	var files []string
+	var rules []ownerRule
+	var filesErr, ownersErr, ruleErr error
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { files, filesErr = prFiles(ctx, repo, n) })
 	var data json.RawMessage
 	if err := graphql(ctx, mergeQuery, map[string]any{"owner": owner, "name": name, "n": n}, &data); err != nil {
 		return MergeStatus{}, err
@@ -138,17 +146,12 @@ func PRMergeStatus(ctx context.Context, repo string, n int) (MergeStatus, error)
 	if err != nil {
 		return m, err
 	}
+	wg.Go(func() { rules, ownersErr = codeowners(ctx, repo, m.Base) })
 	if m.Rule.Source == "" {
-		if m.Rule, err = rulesetRule(ctx, repo, m.Base, defaultBranch); err != nil {
-			return m, err
-		}
+		m.Rule, ruleErr = rulesetRule(ctx, repo, m.Base, defaultBranch)
 	}
-	files, err := prFiles(ctx, repo, n)
-	if err != nil {
-		return m, err
-	}
-	rules, err := codeowners(ctx, repo, m.Base)
-	if err != nil {
+	wg.Wait()
+	if err := cmp.Or(ruleErr, filesErr, ownersErr); err != nil {
 		return m, err
 	}
 	m.Owners = ownerGroups(rules, files, reviews)
@@ -400,26 +403,31 @@ func prFiles(ctx context.Context, repo string, n int) ([]string, error) {
 // cache keeps what rarely changes (CODEOWNERS, rulesets) for a while.
 var cache = struct {
 	sync.Mutex
-	m map[string]cached
-}{m: map[string]cached{}}
+	m map[string]*cached
+}{m: map[string]*cached{}}
 
 type cached struct {
-	v  any
-	at time.Time
+	sync.Mutex // held while it loads, so others wait instead of loading it too
+	v          any
+	at         time.Time
 }
 
 func cachedValue[T any](key string, load func() (T, error)) (T, error) {
 	cache.Lock()
-	c, ok := cache.m[key]
+	c := cache.m[key]
+	if c == nil {
+		c = &cached{}
+		cache.m[key] = c
+	}
 	cache.Unlock()
-	if ok && time.Since(c.at) < 30*time.Minute {
+	c.Lock()
+	defer c.Unlock()
+	if !c.at.IsZero() && time.Since(c.at) < 30*time.Minute {
 		return c.v.(T), nil
 	}
 	v, err := load()
 	if err == nil {
-		cache.Lock()
-		cache.m[key] = cached{v, time.Now()}
-		cache.Unlock()
+		c.v, c.at = v, time.Now()
 	}
 	return v, err
 }
@@ -470,19 +478,20 @@ func rulesetRule(ctx context.Context, repo, branch, defaultBranch string) (Rule,
 		if err != nil {
 			return nil, err
 		}
-		var sets []ruleset
-		for id := range strings.FieldsSeq(string(out)) {
-			b, err := gh(ctx, nil, "api", fmt.Sprintf("repos/%s/rulesets/%s", repo, id))
-			if err != nil {
-				return nil, err
-			}
-			var s ruleset
-			if err := json.Unmarshal(b, &s); err != nil {
-				return nil, err
-			}
-			sets = append(sets, s)
+		ids := strings.Fields(string(out))
+		sets, errs := make([]ruleset, len(ids)), make([]error, len(ids))
+		var wg sync.WaitGroup
+		for i, id := range ids {
+			wg.Go(func() {
+				b, err := gh(ctx, nil, "api", fmt.Sprintf("repos/%s/rulesets/%s", repo, id))
+				if err == nil {
+					err = json.Unmarshal(b, &sets[i])
+				}
+				errs[i] = err
+			})
 		}
-		return sets, nil
+		wg.Wait()
+		return sets, errors.Join(errs...)
 	})
 	if err != nil {
 		return Rule{}, err

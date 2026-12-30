@@ -162,6 +162,10 @@ func loadConfig(fs *flag.FlagSet, path string) error {
 		if !ok {
 			return fmt.Errorf("%s:%d: want name = value", path, i+1)
 		}
+		if fs.Lookup(strings.TrimSpace(name)) == nil {
+			return fmt.Errorf("%s:%d: unknown setting %q: check the spelling, or this worklist is older than your config: rebuild it with `go install .`",
+				path, i+1, strings.TrimSpace(name))
+		}
 		if err := fs.Set(strings.TrimSpace(name), strings.TrimSpace(value)); err != nil {
 			return fmt.Errorf("%s:%d: %v", path, i+1, err)
 		}

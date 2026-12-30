@@ -33,8 +33,13 @@ func Key(repo string, n int) string { return repo + "#" + strconv.Itoa(n) }
 // URL is a PR's page on GitHub.
 func URL(repo string, n int) string { return fmt.Sprintf("https://github.com/%s/pull/%d", repo, n) }
 
-// gh runs the gh CLI and returns its output. stdin may be nil.
+// gh runs the gh CLI and returns its output. stdin may be nil. The error is a
+// Limited while GitHub's rate limit is reached.
 func gh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+	api := apiOf(args)
+	if at := limitedUntil(api); !at.IsZero() {
+		return nil, Limited{at}
+	}
 	cmd := exec.CommandContext(ctx, "gh", args...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
@@ -43,6 +48,9 @@ func gh(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		if limited := checkLimit(ctx, api, stderr.String()); limited != nil {
+			return nil, limited
+		}
 		command := strings.Join(args[:min(2, len(args))], " ")
 		return nil, fmt.Errorf("gh %s: %v: %s", command, err, strings.TrimSpace(stderr.String()))
 	}

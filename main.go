@@ -14,6 +14,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -136,6 +137,7 @@ func main() {
 	log.SetOutput(logFile) // from here on: it would write over the screen
 	toTest.Me = me
 	prs, mine := lists(me, org, members)
+	saved := tui.Saved{Reviews: prs.Restore(store), Mine: mine.Restore(store), Issues: toTest.Restore(store)}
 
 	if s.watch > 0 && len(members) > 0 {
 		w := &watch.Watcher{
@@ -173,7 +175,7 @@ func main() {
 		}
 	}
 
-	app := tui.App{Hidden: queue.NewHidden(store), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: usage, Agent: ai.Name()}
+	app := tui.App{Saved: saved, Hidden: queue.NewHidden(store), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: usage, Agent: ai.Name()}
 	if s.notify {
 		app.Notify = watch.Notify
 	}
@@ -200,6 +202,14 @@ func lookupTeam(team string) (me, org string, members map[string]bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	org, _, _ = strings.Cut(team, "/")
+	var teamErr error
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	loadTeam := func() { members, teamErr = github.TeamMembers(ctx, team) }
+	if team != "" {
+		wg.Go(loadTeam)
+	}
 	// Offline for a moment? Without your login there are no My PRs, and without
 	// the team no watcher: wait a little.
 	me, err := github.CurrentUser(ctx)
@@ -217,10 +227,12 @@ func lookupTeam(team string) (me, org string, members map[string]bool) {
 	if team == "" {
 		return me, "", map[string]bool{}
 	}
-	org, _, _ = strings.Cut(team, "/")
-	members, err = github.TeamMembers(ctx, team)
-	if err != nil {
-		log.Printf("team tagging disabled: %v", err)
+	wg.Wait()
+	if teamErr != nil && err == nil { // it may have been offline only then
+		loadTeam()
+	}
+	if teamErr != nil {
+		log.Printf("team tagging disabled: %v", teamErr)
 		return me, org, map[string]bool{}
 	}
 	log.Printf("team %s: %d members", team, len(members))

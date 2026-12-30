@@ -39,7 +39,12 @@ type App struct {
 	Notify   func(title, body string) // desktop notification, nil = off
 	Agent    string                   // its name, like Claude
 	Usage    *agent.UsageTracker
+	Saved    Saved // lists that come from the last time the app ran
 }
+
+// Saved says which lists are filled with what was saved, so they show while
+// they are refreshed.
+type Saved struct{ Reviews, Mine, Issues bool }
 
 // Run shows the app until the user quits or ctx is cancelled.
 func (a App) Run(ctx context.Context) error {
@@ -113,6 +118,7 @@ func newModel(ctx context.Context, a App) *model {
 type (
 	spinMsg    struct{}
 	refreshMsg struct{}
+	savedMsg   struct{ list tea.Msg } // a list as saved, its refresh follows
 
 	listMsg struct {
 		filter prlist.Filter // what was asked for
@@ -155,7 +161,27 @@ type (
 )
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.loadList(false), m.loadMine(false), m.loadBoard(false), m.spinTick(), refreshTick())
+	first := func(saved bool, load func(refresh bool) tea.Cmd) tea.Cmd {
+		if !saved {
+			return load(false)
+		}
+		return tea.Sequence(func() tea.Msg { return savedMsg{load(false)()} }, load(true))
+	}
+	return tea.Batch(first(m.Saved.Reviews, m.loadList), first(m.Saved.Mine, m.loadMine), first(m.Saved.Issues, m.loadBoard),
+		m.spinTick(), refreshTick())
+}
+
+// gotSaved shows a list as it was saved. It keeps loading, and is no news.
+func (m *model) gotSaved(msg savedMsg) {
+	switch list := msg.list.(type) {
+	case listMsg:
+		m.gotList(list)
+		m.list.loading = true
+	case mineMsg:
+		m.mine.set(list.items)
+	case boardMsg:
+		m.test.items = list.items
+	}
 }
 
 // spinTick redraws: fast while a spinner shows, else just for the "5m ago"s.
@@ -180,8 +206,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinMsg:
 		m.spin++
 		return m, tea.Batch(m.watchTest(), m.spinTick())
+	case savedMsg:
+		m.gotSaved(msg)
 	case refreshMsg:
 		m.loadHidden()
+		if !github.LimitedUntil().IsZero() {
+			return m, refreshTick()
+		}
 		return m, tea.Batch(m.loadList(true), m.loadMine(true), m.loadBoard(true), refreshTick())
 	case listMsg:
 		m.gotList(msg)
@@ -437,10 +468,33 @@ func (m *model) menu() string {
 	if ready > 0 {
 		menu += green.Render(fmt.Sprintf(" ✓ %d ready to merge", ready))
 	}
+	menu += m.stale()
 	if m.testing != "" {
 		menu += yellow.Render(" " + m.spinner() + " testing " + m.testing)
 	}
 	return menu
+}
+
+// stale warns when the lists are older than they should be, and why if known.
+func (m *model) stale() string {
+	var oldest time.Time
+	for _, at := range []time.Time{m.PRs.Loaded(), m.Mine.Loaded(), m.ToTest.Loaded()} {
+		if !at.IsZero() && (oldest.IsZero() || at.Before(oldest)) {
+			oldest = at
+		}
+	}
+	limit := github.LimitedUntil()
+	if limit.IsZero() && (oldest.IsZero() || time.Since(oldest) < 5*time.Minute) {
+		return ""
+	}
+	text := " ⚠"
+	if !oldest.IsZero() {
+		text += " lists from " + ago(oldest)
+	}
+	if !limit.IsZero() {
+		text += " GitHub limit until " + limit.Local().Format("15:04")
+	}
+	return yellow.Render(text)
 }
 
 func (m *model) spinner() string {

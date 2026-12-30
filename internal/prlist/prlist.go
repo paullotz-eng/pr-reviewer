@@ -3,6 +3,7 @@
 package prlist
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"worklist/internal/db"
 	"worklist/internal/github"
 	"worklist/internal/review"
 )
@@ -83,6 +85,45 @@ type List struct {
 	mu       sync.Mutex
 	lists    map[string][]github.PR // by GitHub search query ("" = the default list)
 	approved []github.Approval      // open PRs you approved (nil = not loaded yet)
+	loaded   time.Time              // when the default list was last loaded from GitHub
+	saved    *db.Table[savedList]   // nil = not saved
+}
+
+// savedList is the default list as saved, to show at the next start.
+type savedList struct {
+	At       time.Time
+	PRs      []github.PR
+	Approved []github.Approval
+}
+
+func (l *List) savedKey() string { return fmt.Sprintf("reviews %s %s %s", l.Me, l.Org, l.Repo) }
+
+// Restore fills the cache with the list saved in d, if there is one, and saves
+// it there from now on.
+func (l *List) Restore(d *db.DB) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.saved = db.NewTable[savedList](d, "lists")
+	s := l.saved.Get(l.savedKey())
+	if s == nil {
+		return false
+	}
+	l.lists, l.approved, l.loaded = map[string][]github.PR{"": s.PRs}, s.Approved, s.At
+	return true
+}
+
+// Loaded is when the default list was last loaded from GitHub, zero = not yet.
+func (l *List) Loaded() time.Time {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.loaded
+}
+
+// save saves the default list; l.mu is held.
+func (l *List) save() {
+	if prs, ok := l.lists[""]; ok && l.saved != nil {
+		l.saved.Put(l.savedKey(), &savedList{l.loaded, prs, l.approved})
+	}
 }
 
 // Seed fills the cache, so tests don't call GitHub.
@@ -160,6 +201,7 @@ func (l *List) approvedPRs(ctx context.Context, refresh bool) ([]github.Approval
 	}
 	l.mu.Lock()
 	l.approved = fresh
+	l.save()
 	l.mu.Unlock()
 	return slices.Clone(fresh), nil
 }
@@ -197,6 +239,10 @@ func (l *List) list(ctx context.Context, query string, refresh bool) ([]github.P
 		l.lists = map[string][]github.PR{}
 	}
 	l.lists[query] = fresh
+	if query == "" {
+		l.loaded = time.Now()
+		l.save()
+	}
 	l.mu.Unlock()
 	return slices.Clone(fresh), nil
 }
@@ -205,19 +251,23 @@ func (l *List) list(ctx context.Context, query string, refresh bool) ([]github.P
 func (l *List) fetch(ctx context.Context, query string) ([]github.PR, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	prs, err := github.ListPRs(ctx, l.Repo, l.Org, query, l.Limit)
-	if err != nil || query != "" {
-		return prs, err
-	}
 	// Team PRs rarely request your review directly (they ask a team, or
 	// you already reviewed), so add them to the default list.
-	if len(l.Members) > 0 {
-		team, err := github.TeamPRs(ctx, l.Repo, l.Org, l.Members)
-		if err != nil {
-			return nil, err
-		}
-		prs = github.MergePRs(prs, team)
+	var team []github.PR
+	var teamErr error
+	var wg sync.WaitGroup
+	if query == "" && len(l.Members) > 0 {
+		wg.Go(func() { team, teamErr = github.TeamPRs(ctx, l.Repo, l.Org, l.Members) })
 	}
+	prs, err := github.ListPRs(ctx, l.Repo, l.Org, query, l.Limit)
+	wg.Wait()
+	if err := cmp.Or(err, teamErr); err != nil {
+		return nil, err
+	}
+	if query != "" {
+		return prs, nil
+	}
+	prs = github.MergePRs(prs, team)
 	// The queue ranks by it; the list is still useful without.
 	if err := github.AddReviews(ctx, prs); err != nil {
 		log.Printf("loading the reviews of PRs: %v", err)
