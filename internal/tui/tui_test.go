@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -660,4 +661,15 @@ func TestSaved(t *testing.T) {
 	if news != nil {
 		t.Errorf("news: %v", news)
 	}
+}
+
+// A long error is readable to its end, and covers nothing.
+func TestLongError(t *testing.T) {
+	m, _ := newTestModel(t)
+	press(m, "enter", "S")
+	m.Update(tea.WindowSizeMsg{Width: 60, Height: 20})
+	m.fail(fmt.Errorf("nothing was submitted: %w", github.ErrUpdated))
+	shows(t, m, "nothing was submitted: the PR has new commits", "review -new), then", "enter submit · e edit")
+	press(m, "esc")
+	shows(t, m, "Adds two.")
 }

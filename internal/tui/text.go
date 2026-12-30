@@ -94,11 +94,11 @@ func prose(s string, width int) string {
 func frame(width, height int, head, body, foot string) string {
 	rule := faint.Render(strings.Repeat("─", width))
 	lines := strings.Split(body, "\n")
-	n := height - 3
+	n := height - 3 - strings.Count(foot, "\n")
 	for len(lines) < n {
 		lines = append(lines, "")
 	}
-	lines = append(append([]string{head, rule}, lines[:n]...), foot)
+	lines = append(append([]string{head, rule}, lines[:n]...), strings.Split(foot, "\n")...)
 	for i, l := range lines {
 		lines[i] = ansi.Truncate(l, width, "…")
 	}

@@ -373,7 +373,16 @@ func (m *model) quit() tea.Cmd {
 func (m *model) fail(err error) { m.status, m.failed = err.Error(), true }
 
 // bodyHeight is the lines between the header and the footer.
-func (m *model) bodyHeight() int { return m.height - 3 }
+func (m *model) bodyHeight() int { return m.height - 3 - strings.Count(m.failure(), "\n") }
+
+// failure is the error in the footer, on up to 4 lines.
+func (m *model) failure() string {
+	if !m.failed {
+		return ""
+	}
+	lines := strings.Split(wrap(oneLine(m.status), m.width), "\n")
+	return strings.Join(lines[:min(4, len(lines))], "\n")
+}
 
 func (m *model) View() tea.View {
 	var head, body, keys string
@@ -402,7 +411,7 @@ func (m *model) View() tea.View {
 	foot := faint.Render(keys)
 	switch {
 	case m.failed:
-		foot = red.Render(oneLine(m.status))
+		foot = red.Render(m.failure())
 	case m.status != "":
 		foot = yellow.Render(oneLine(m.status))
 	}

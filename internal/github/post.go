@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -50,6 +51,9 @@ func PostComment(ctx context.Context, repo string, n int, commitID string, c Com
 	return strings.TrimSpace(string(out)), err
 }
 
+// ErrUpdated is GitHub refusing a review of an older commit.
+var ErrUpdated = errors.New("the PR has new commits since this review. Review only those first (n, or review -new), then submit")
+
 // SubmitReview posts one GitHub review with all comments: inline ones on their
 // lines, the rest appended to the review body, as are all if GitHub rejects
 // the lines. event is APPROVE, COMMENT or
@@ -84,6 +88,9 @@ func SubmitReview(
 	})
 	out, err := gh(ctx, payload, "api", "-X", "POST",
 		fmt.Sprintf("repos/%s/pulls/%d/reviews", repo, n), "--input", "-")
+	if err != nil && strings.Contains(err.Error(), "updated since you started reviewing") {
+		return "", ErrUpdated
+	}
 	if err != nil && len(inline) > 0 && strings.Contains(err.Error(), "HTTP 422") {
 		// A 422 posted nothing, so this can't post anything twice.
 		log.Printf("submitting the review of %s without comments on lines: %v", Key(repo, n), err)
