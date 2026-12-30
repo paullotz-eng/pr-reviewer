@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/review"
+	"worklist/internal/github"
+	"worklist/internal/review"
 )
 
 // Mine is your own open PRs, and whether each can merge.

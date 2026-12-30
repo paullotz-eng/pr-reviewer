@@ -1,4 +1,4 @@
-// Command pr-reviewer is a terminal app: it lists open pull requests, has
+// Command worklist is a terminal app: it lists open pull requests, has
 // Claude review the one you pick, and posts the comments you choose to GitHub.
 // It also shows which of your PRs can merge, and tests issues in a browser.
 package main
@@ -19,23 +19,23 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/agent"
-	"pr-reviewer/internal/circleci"
-	"pr-reviewer/internal/cli"
-	"pr-reviewer/internal/db"
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/prlist"
-	"pr-reviewer/internal/queue"
-	"pr-reviewer/internal/review"
-	"pr-reviewer/internal/tasks"
-	"pr-reviewer/internal/totest"
-	"pr-reviewer/internal/tui"
-	"pr-reviewer/internal/uitest"
-	"pr-reviewer/internal/watch"
+	"worklist/internal/agent"
+	"worklist/internal/circleci"
+	"worklist/internal/cli"
+	"worklist/internal/db"
+	"worklist/internal/github"
+	"worklist/internal/prlist"
+	"worklist/internal/queue"
+	"worklist/internal/review"
+	"worklist/internal/tasks"
+	"worklist/internal/totest"
+	"worklist/internal/tui"
+	"worklist/internal/uitest"
+	"worklist/internal/watch"
 )
 
 func main() {
-	// "pr-reviewer tui" still works, from when there was a web app too.
+	// "worklist tui" still works, from when there was a web app too.
 	if len(os.Args) > 1 && os.Args[1] == "tui" {
 		os.Args = append(os.Args[:1], os.Args[2:]...)
 	}
@@ -74,7 +74,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	logFile, err := os.OpenFile(filepath.Join(dataDir, "pr-reviewer.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	logFile, err := os.OpenFile(filepath.Join(dataDir, "worklist.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		log.Fatal(err)
 	}

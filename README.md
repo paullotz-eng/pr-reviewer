@@ -1,6 +1,6 @@
-<p align="center"><img src="avatar.svg" width="128" alt="pr-reviewer owl"></p>
+<p align="center"><img src="avatar.svg" width="128" alt="worklist owl"></p>
 
-# pr-reviewer
+# worklist
 
 Terminal app with four views:
 
@@ -20,11 +20,11 @@ agent](#other-agents). Written in Go, with
 [modernc.org/sqlite](https://modernc.org/sqlite) (pure Go, so no cgo).
 
 ```sh
-go install . && pr-reviewer                     # PRs where your review is requested
-pr-reviewer -repo acme/shop                     # newest open PRs in one repo
-pr-reviewer -team acme/web-team                 # also a team's PRs, tagged
-pr-reviewer -model opus -limit 50
-pr-reviewer -h                                  # all flags
+go install . && worklist                     # PRs where your review is requested
+worklist -repo acme/shop                     # newest open PRs in one repo
+worklist -team acme/web-team                 # also a team's PRs, tagged
+worklist -model opus -limit 50
+worklist -h                                  # all flags
 ```
 
 ![The queue: what needs you next](docs/queue.svg)
@@ -141,14 +141,14 @@ With a command, the app prints JSON instead of opening, so an agent can work wit
 same queue, reviews and tests:
 
 ```sh
-pr-reviewer queue                    # what needs you next; also: reviews, mine, issues
-pr-reviewer test 388                 # UI-test an issue or PR, and wait for the result
-pr-reviewer status                   # the test that runs now; stop stops it
-pr-reviewer report 388               # the last test
-pr-reviewer post 388 -move           # shows the comment; -yes posts it
-pr-reviewer review acme/shop#412     # the stored review; -run writes one
-pr-reviewer submit 412 -event comment -comments 0,2   # shows it; -yes submits it
-pr-reviewer help                     # all of them
+worklist queue                    # what needs you next; also: reviews, mine, issues
+worklist test 388                 # UI-test an issue or PR, and wait for the result
+worklist status                   # the test that runs now; stop stops it
+worklist report 388               # the last test
+worklist post 388 -move           # shows the comment; -yes posts it
+worklist review acme/shop#412     # the stored review; -run writes one
+worklist submit 412 -event comment -comments 0,2   # shows it; -yes submits it
+worklist help                     # all of them
 ```
 
 What changes GitHub only shows what it would do until you add `-yes`. A failed command
@@ -160,12 +160,12 @@ There is no MCP server: any agent with a shell can run these.
 
 ## Config file
 
-Any flag can be set in `~/.config/pr-reviewer/config` (or under
+Any flag can be set in `~/.config/worklist/config` (or under
 `$XDG_CONFIG_HOME`), one `name = value` per line. Flags on the command line win.
 Keep team-specific settings here rather than in the code:
 
 ```ini
-# ~/.config/pr-reviewer/config
+# ~/.config/worklist/config
 team = acme/web-team
 repo = acme/shop
 conventions = docs/frontend-conventions.md
@@ -282,7 +282,7 @@ until you put it back.
   review and how you reword the ones you post. The next reviews see the latest 30
   of each, to raise less of what you drop and to sound more like you; never for
   bugs, security or data loss. `learn = false` turns it off, and `sqlite3
-  pr-reviewer.db "delete from feedback"` forgets it all.
+  worklist.db "delete from feedback"` forgets it all.
 - **Watch mode:** with `watch = 10m`, the app checks that often, while it is open,
   for open, non-draft PRs by `-team` members (not you) in `-repo`, or else the
   team's org. New ones are reviewed in the background, one at a time, with a
@@ -299,7 +299,7 @@ until you put it back.
   app with the `channels:history` scope (and `groups:history` for private
   channels): a user token (`xoxp-…`) reads every channel you are in, a bot
   token (`xoxb-…`) only the channels the bot was invited to. Put it in
-  `~/.config/pr-reviewer/slack-token` (`-slack-token-file`) or `$SLACK_TOKEN`,
+  `~/.config/worklist/slack-token` (`-slack-token-file`) or `$SLACK_TOKEN`,
   never in the config file.
 
 ## My PRs
@@ -332,7 +332,7 @@ until you put it back.
   failure, the base branch does, or it's flaky. `p` then pushes the fix or runs
   the failed jobs again. It reads GitHub Actions and CircleCI logs. CircleCI needs a
   [personal API token](https://app.circleci.com/settings/user/tokens) in
-  `~/.config/pr-reviewer/circleci-token` or `$CIRCLE_TOKEN`.
+  `~/.config/worklist/circleci-token` or `$CIRCLE_TOKEN`.
 - **Merge queue:** `m` adds the PR to its base branch's merge queue, or has it join
   by itself as soon as it can merge; `m` again takes it out. The app never
   merges directly: without a merge queue it refuses.
@@ -412,10 +412,10 @@ The HTML report of that test:
 - **Plan usage:** the header shows how much of your Claude 5-hour and weekly
   limits is left, as reported by the last `claude` call.
 - **Storage:** reviews, test reports and plan usage are kept in one SQLite file
-  (`-store`, default `~/Library/Caches/pr-reviewer/pr-reviewer.db` on macOS), a
-  table per kind with each record as JSON: `sqlite3 pr-reviewer.db "select key,
+  (`-store`, default `~/Library/Caches/worklist/worklist.db` on macOS), a
+  table per kind with each record as JSON: `sqlite3 worklist.db "select key,
   json_extract(data, '$.verdict') from reviews"`. Test reports and their
-  screenshots go in `ui-tests/` next to it, the log in `pr-reviewer.log`. The app
+  screenshots go in `ui-tests/` next to it, the log in `worklist.log`. The app
   can be open in several windows: each sees what the others posted.
 - **Stopping:** quitting stops running reviews and tests cleanly, ending their
   `claude` process and removing their checkout. Checkouts left behind by a hard

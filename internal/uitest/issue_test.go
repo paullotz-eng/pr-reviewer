@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"pr-reviewer/internal/github"
+	"worklist/internal/github"
 )
 
 func TestCheckPRs(t *testing.T) {

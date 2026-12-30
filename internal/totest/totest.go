@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/uitest"
+	"worklist/internal/github"
+	"worklist/internal/uitest"
 )
 
 // Board is a column of a GitHub project board, like acme's project 12,

@@ -2,7 +2,7 @@
 // record (reviews, uitests, ...), one row per record, stored as JSON so the
 // structs can change without schema migrations. Query it with json_extract:
 //
-//	sqlite3 pr-reviewer.db "select key, json_extract(data, '$.verdict') from reviews"
+//	sqlite3 worklist.db "select key, json_extract(data, '$.verdict') from reviews"
 package db
 
 import (

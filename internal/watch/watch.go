@@ -11,8 +11,8 @@ import (
 	"runtime"
 	"time"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/review"
+	"worklist/internal/github"
+	"worklist/internal/review"
 )
 
 // Watcher polls for open PRs and reviews the new ones by team members.

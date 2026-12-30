@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"pr-reviewer/internal/db"
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/prlist"
-	"pr-reviewer/internal/tasks"
-	"pr-reviewer/internal/totest"
+	"worklist/internal/db"
+	"worklist/internal/github"
+	"worklist/internal/prlist"
+	"worklist/internal/tasks"
+	"worklist/internal/totest"
 )
 
 // Rank is why an item is in the queue. Lower comes first; within a rank, the

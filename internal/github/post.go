@@ -19,9 +19,9 @@ type Comment struct {
 // signature closes what this tool posts to GitHub, so readers can tell where it
 // came from: each single comment, or once per review (on its body, not on every
 // inline comment).
-const signature = `<sub><a href="https://github.com/paullotz-eng/pr-reviewer">` +
-	`<img src="https://raw.githubusercontent.com/paullotz-eng/pr-reviewer/main/avatar.svg" ` +
-	`width="16" height="16" align="absmiddle" alt="pr-reviewer"></a></sub>`
+const signature = `<sub><a href="https://github.com/paullotz-eng/worklist">` +
+	`<img src="https://raw.githubusercontent.com/paullotz-eng/worklist/main/avatar.svg" ` +
+	`width="16" height="16" align="absmiddle" alt="worklist"></a></sub>`
 
 func sign(body string) string { return body + "\n\n" + signature }
 

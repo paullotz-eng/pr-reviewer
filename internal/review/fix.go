@@ -14,9 +14,9 @@ import (
 	"slices"
 	"strings"
 
-	"pr-reviewer/internal/agent"
-	"pr-reviewer/internal/circleci"
-	"pr-reviewer/internal/github"
+	"worklist/internal/agent"
+	"worklist/internal/circleci"
+	"worklist/internal/github"
 )
 
 // Changes to your own PR that the agent proposes and you send: answers to its
@@ -373,7 +373,7 @@ func (f *Fix) Commit(ctx context.Context, picked []int) (string, error) {
 	}
 
 	// An index of its own, so nobody's staged changes are touched.
-	tmp, err := os.MkdirTemp("", "pr-reviewer-index-")
+	tmp, err := os.MkdirTemp("", "worklist-index-")
 	if err != nil {
 		return "", err
 	}

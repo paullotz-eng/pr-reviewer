@@ -53,7 +53,7 @@ func (t *Tester) checkout(ctx context.Context, repo string, n int, latest bool) 
 		return "", false, err
 	}
 	if changed != "" {
-		if _, err := run("git", "stash", "push", "--quiet", "-m", "pr-reviewer: before a UI test"); err != nil {
+		if _, err := run("git", "stash", "push", "--quiet", "-m", "worklist: before a UI test"); err != nil {
 			return "", false, err
 		}
 		stashed = true

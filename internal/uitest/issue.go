@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"pr-reviewer/internal/github"
+	"worklist/internal/github"
 )
 
 // Testing an issue: every acceptance criterion of an issue on the team's

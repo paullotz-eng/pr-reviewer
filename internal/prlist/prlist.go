@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/review"
+	"worklist/internal/github"
+	"worklist/internal/review"
 )
 
 // Item is a PR as shown in the list.

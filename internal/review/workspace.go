@@ -100,7 +100,7 @@ func runGit(ctx context.Context, dir string, with gitIO, args ...string) error {
 	return nil
 }
 
-const checkoutPrefix = "pr-reviewer-"
+const checkoutPrefix = "worklist-"
 
 // CleanStaleCheckouts removes worktrees in root left behind by a run that was
 // killed mid-review. Younger ones may belong to another running instance (a

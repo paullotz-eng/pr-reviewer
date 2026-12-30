@@ -19,7 +19,7 @@ import (
 )
 
 // ErrNoToken is returned when no API token is set up.
-var ErrNoToken = errors.New("CircleCI's logs need an API token: create one at app.circleci.com/settings/user/tokens and put it in ~/.config/pr-reviewer/circleci-token")
+var ErrNoToken = errors.New("CircleCI's logs need an API token: create one at app.circleci.com/settings/user/tokens and put it in ~/.config/worklist/circleci-token")
 
 // Client talks to CircleCI.
 type Client struct {

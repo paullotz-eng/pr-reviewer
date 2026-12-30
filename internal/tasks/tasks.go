@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"pr-reviewer/internal/db"
+	"worklist/internal/db"
 )
 
 // Status is a column of the board.

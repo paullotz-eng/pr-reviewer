@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"pr-reviewer/internal/db"
+	"worklist/internal/db"
 )
 
 // UsageWindow is one Claude plan limit window, as reported by the claude CLI.

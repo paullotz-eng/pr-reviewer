@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"pr-reviewer/internal/github"
+	"worklist/internal/github"
 )
 
 // branch is a PR's branch in your local clone, for changes that you look at

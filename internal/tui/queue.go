@@ -7,8 +7,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/prlist"
+	"worklist/internal/github"
+	"worklist/internal/prlist"
 )
 
 // The merge queue (m on one of your PRs), and news about your PRs.

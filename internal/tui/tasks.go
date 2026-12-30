@@ -11,7 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"pr-reviewer/internal/tasks"
+	"worklist/internal/tasks"
 )
 
 // Your tasks on a kanban board.

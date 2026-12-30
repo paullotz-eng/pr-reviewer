@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"pr-reviewer/internal/db"
+	"worklist/internal/db"
 )
 
 // A test in one process shows in another, and can be stopped from there.

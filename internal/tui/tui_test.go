@@ -15,14 +15,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"pr-reviewer/internal/db"
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/prlist"
-	"pr-reviewer/internal/queue"
-	"pr-reviewer/internal/review"
-	"pr-reviewer/internal/tasks"
-	"pr-reviewer/internal/totest"
-	"pr-reviewer/internal/uitest"
+	"worklist/internal/db"
+	"worklist/internal/github"
+	"worklist/internal/prlist"
+	"worklist/internal/queue"
+	"worklist/internal/review"
+	"worklist/internal/tasks"
+	"worklist/internal/totest"
+	"worklist/internal/uitest"
 )
 
 // newTestModel has two PRs to review, #1 with a stored review, and two of your

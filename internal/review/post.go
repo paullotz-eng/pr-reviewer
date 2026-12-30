@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"pr-reviewer/internal/github"
+	"worklist/internal/github"
 )
 
 // Events are the verdicts a GitHub review can have.

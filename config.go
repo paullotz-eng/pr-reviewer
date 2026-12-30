@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"pr-reviewer/internal/cli"
+	"worklist/internal/cli"
 )
 
 // settings are the command-line flags; see -h. Any of them can also be set in
@@ -69,7 +69,7 @@ func parseSettings() settings {
 		"path, inside the PR's repo, of a frontend conventions doc to check frontend PRs against")
 	flag.StringVar(&s.conventionsFile, "conventions-file", "",
 		"local conventions doc, used if the PR's repo has none at -conventions")
-	flag.StringVar(&s.store, "store", filepath.Join(cacheDir, "pr-reviewer", "pr-reviewer.db"),
+	flag.StringVar(&s.store, "store", filepath.Join(cacheDir, "worklist", "worklist.db"),
 		"SQLite database that keeps reviews, UI test reports and plan usage across restarts")
 	flag.StringVar(&s.ccStyle, "cc-style", "badge",
 		`comment prefix like the Pullpo Conventional Comments extension: "badge" (its default) or "plain"`)
@@ -114,7 +114,7 @@ func parseSettings() settings {
 		log.Fatal(err)
 	}
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "Usage: pr-reviewer [flags] [command]\n\n%s\nFlags:\n", cli.Help)
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage: worklist [flags] [command]\n\n%s\nFlags:\n", cli.Help)
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -133,14 +133,14 @@ func slackToken(path string) (string, error) {
 	return strings.TrimSpace(string(b)), err
 }
 
-// configPath is $XDG_CONFIG_HOME/pr-reviewer/config, or ~/.config/pr-reviewer/config.
+// configPath is $XDG_CONFIG_HOME/worklist/config, or ~/.config/worklist/config.
 func configPath() string {
 	dir := os.Getenv("XDG_CONFIG_HOME")
 	if dir == "" {
 		home, _ := os.UserHomeDir()
 		dir = filepath.Join(home, ".config")
 	}
-	return filepath.Join(dir, "pr-reviewer", "config")
+	return filepath.Join(dir, "worklist", "config")
 }
 
 // loadConfig sets flag defaults from "name = value" lines (# starts a comment),

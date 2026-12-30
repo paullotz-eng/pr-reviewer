@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"pr-reviewer/internal/db"
-	"pr-reviewer/internal/github"
+	"worklist/internal/db"
+	"worklist/internal/github"
 )
 
 // Reviewer runs reviews, one at a time per PR, and keeps their results on disk.

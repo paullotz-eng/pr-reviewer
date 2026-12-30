@@ -3,7 +3,7 @@ package review
 import (
 	"sync"
 
-	"pr-reviewer/internal/db"
+	"worklist/internal/db"
 )
 
 // store keeps the latest review per PR. It reads the database every time: the

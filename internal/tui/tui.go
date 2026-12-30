@@ -15,14 +15,14 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/agent"
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/prlist"
-	"pr-reviewer/internal/queue"
-	"pr-reviewer/internal/review"
-	"pr-reviewer/internal/tasks"
-	"pr-reviewer/internal/totest"
-	"pr-reviewer/internal/uitest"
+	"worklist/internal/agent"
+	"worklist/internal/github"
+	"worklist/internal/prlist"
+	"worklist/internal/queue"
+	"worklist/internal/review"
+	"worklist/internal/tasks"
+	"worklist/internal/totest"
+	"worklist/internal/uitest"
 )
 
 // This file has the program, its messages and what runs in the background;
@@ -401,7 +401,7 @@ func (m *model) View() tea.View {
 	}
 	v := tea.NewView(frame(m.width, m.height, head, body, foot))
 	v.AltScreen = true
-	v.WindowTitle = "pr-reviewer"
+	v.WindowTitle = "worklist"
 	return v
 }
 
@@ -579,7 +579,7 @@ func edit(key string, index int, text string) tea.Cmd {
 	fail := func(err error) tea.Cmd {
 		return func() tea.Msg { return editedMsg{key: key, index: index, err: err} }
 	}
-	f, err := os.CreateTemp("", "pr-reviewer-*.md")
+	f, err := os.CreateTemp("", "worklist-*.md")
 	if err != nil {
 		return fail(err)
 	}

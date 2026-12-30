@@ -8,7 +8,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/prlist"
+	"worklist/internal/prlist"
 )
 
 // The PR list: two lines per PR.

@@ -10,13 +10,13 @@ import (
 	"testing"
 	"time"
 
-	"pr-reviewer/internal/db"
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/prlist"
-	"pr-reviewer/internal/queue"
-	"pr-reviewer/internal/review"
-	"pr-reviewer/internal/totest"
-	"pr-reviewer/internal/uitest"
+	"worklist/internal/db"
+	"worklist/internal/github"
+	"worklist/internal/prlist"
+	"worklist/internal/queue"
+	"worklist/internal/review"
+	"worklist/internal/totest"
+	"worklist/internal/uitest"
 )
 
 func TestRef(t *testing.T) {

@@ -21,9 +21,9 @@ import (
 	"syscall"
 	"time"
 
-	"pr-reviewer/internal/agent"
-	"pr-reviewer/internal/db"
-	"pr-reviewer/internal/github"
+	"worklist/internal/agent"
+	"worklist/internal/db"
+	"worklist/internal/github"
 )
 
 // Check is one thing tested in the UI.
@@ -209,7 +209,7 @@ func (t *Tester) lockStack() (*os.File, error) {
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		f.Close()
-		return nil, errors.New("a test runs in another pr-reviewer window or command, wait for it or stop it")
+		return nil, errors.New("a test runs in another worklist window or command, wait for it or stop it")
 	}
 	return f, nil
 }

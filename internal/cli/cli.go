@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/prlist"
-	"pr-reviewer/internal/queue"
-	"pr-reviewer/internal/review"
-	"pr-reviewer/internal/totest"
-	"pr-reviewer/internal/uitest"
+	"worklist/internal/github"
+	"worklist/internal/prlist"
+	"worklist/internal/queue"
+	"worklist/internal/review"
+	"worklist/internal/totest"
+	"worklist/internal/uitest"
 )
 
 // Help lists the commands.
@@ -228,7 +228,7 @@ func (a App) run(ctx context.Context, args []string) (any, error) {
 		needsYes()
 		do = func(arg []string) (any, error) { return a.mergeQueue(ctx, arg[0], arg[1], *yes) }
 	default:
-		return nil, fmt.Errorf("unknown command %q: pr-reviewer help lists them", name)
+		return nil, fmt.Errorf("unknown command %q: worklist help lists them", name)
 	}
 
 	var arg []string
@@ -245,7 +245,7 @@ func (a App) run(ctx context.Context, args []string) (any, error) {
 		}
 	}
 	if len(arg) != want {
-		return nil, fmt.Errorf("%s takes %d argument(s), got %d: pr-reviewer help", name, want, len(arg))
+		return nil, fmt.Errorf("%s takes %d argument(s), got %d: worklist help", name, want, len(arg))
 	}
 	return do(arg)
 }

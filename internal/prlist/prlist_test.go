@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"pr-reviewer/internal/db"
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/review"
+	"worklist/internal/db"
+	"worklist/internal/github"
+	"worklist/internal/review"
 )
 
 func numbers(items []Item) (out []int) {

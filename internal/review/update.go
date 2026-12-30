@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"pr-reviewer/internal/agent"
-	"pr-reviewer/internal/github"
+	"worklist/internal/agent"
+	"worklist/internal/github"
 )
 
 // Reviewing only what is new: after the author pushed, the agent checks which of

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"pr-reviewer/internal/github"
+	"worklist/internal/github"
 )
 
 func TestWatcherDue(t *testing.T) {

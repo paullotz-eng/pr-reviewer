@@ -10,8 +10,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/review"
+	"worklist/internal/github"
+	"worklist/internal/review"
 )
 
 // What Claude proposes for one of your PRs: answers to its review threads

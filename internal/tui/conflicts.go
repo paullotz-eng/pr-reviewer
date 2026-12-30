@@ -9,8 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/prlist"
-	"pr-reviewer/internal/review"
+	"worklist/internal/prlist"
+	"worklist/internal/review"
 )
 
 // Bringing one of your PRs up to date with its base branch: c merges that, has

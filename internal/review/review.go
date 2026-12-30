@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"pr-reviewer/internal/agent"
-	"pr-reviewer/internal/circleci"
-	"pr-reviewer/internal/github"
+	"worklist/internal/agent"
+	"worklist/internal/circleci"
+	"worklist/internal/github"
 )
 
 // Comment is one finding of a review, in Conventional Comments form.

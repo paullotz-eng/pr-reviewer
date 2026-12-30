@@ -9,7 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"pr-reviewer/internal/github"
+	"worklist/internal/github"
 )
 
 // A PR's diff, opened at the line a comment is about.

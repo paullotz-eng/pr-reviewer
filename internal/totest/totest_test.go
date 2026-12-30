@@ -3,7 +3,7 @@ package totest
 import (
 	"testing"
 
-	"pr-reviewer/internal/github"
+	"worklist/internal/github"
 )
 
 // An issue in test stays listed for its assignee only.

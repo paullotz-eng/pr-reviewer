@@ -4,7 +4,7 @@ import (
 	"slices"
 	"testing"
 
-	"pr-reviewer/internal/github"
+	"worklist/internal/github"
 )
 
 func TestNews(t *testing.T) {

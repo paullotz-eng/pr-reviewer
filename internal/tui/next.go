@@ -10,10 +10,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/queue"
-	"pr-reviewer/internal/tasks"
-	"pr-reviewer/internal/totest"
+	"worklist/internal/github"
+	"worklist/internal/queue"
+	"worklist/internal/tasks"
+	"worklist/internal/totest"
 )
 
 // The queue: what needs you next, from all the other views. And T, which puts

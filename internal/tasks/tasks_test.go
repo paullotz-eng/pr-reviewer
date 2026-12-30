@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"pr-reviewer/internal/db"
+	"worklist/internal/db"
 )
 
 func newStore(t *testing.T) *Store {

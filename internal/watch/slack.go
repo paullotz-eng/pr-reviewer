@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"pr-reviewer/internal/github"
+	"worklist/internal/github"
 )
 
 // Slack polls Slack channels for messages that link a pull request, and

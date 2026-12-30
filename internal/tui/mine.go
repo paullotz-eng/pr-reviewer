@@ -8,8 +8,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/prlist"
+	"worklist/internal/github"
+	"worklist/internal/prlist"
 )
 
 // My PRs: your open PRs with whether each can merge, those that can first.

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"slices"
 
-	"pr-reviewer/internal/agent"
+	"worklist/internal/agent"
 )
 
 // The challenger is a second, fresh the agent pass that tries to refute the

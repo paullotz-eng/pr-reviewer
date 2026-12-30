@@ -9,8 +9,8 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/review"
+	"worklist/internal/github"
+	"worklist/internal/review"
 )
 
 // A PR's review: read it, tick and edit its comments, then post one, or all

@@ -19,7 +19,7 @@ func (c *Codex) Run(ctx context.Context, req Request) (json.RawMessage, error) {
 	if req.MCPConfig != "" {
 		return nil, ErrNoBrowser
 	}
-	tmp, err := os.MkdirTemp("", "pr-reviewer-codex-")
+	tmp, err := os.MkdirTemp("", "worklist-codex-")
 	if err != nil {
 		return nil, err
 	}

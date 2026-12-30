@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// A test can run in another window of the app or in `pr-reviewer test`. The
+// A test can run in another window of the app or in `worklist test`. The
 // process that runs it keeps running.json up to date, so the others can show
 // it, and stops when someone writes its key to the stop file.
 

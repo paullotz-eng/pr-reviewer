@@ -10,9 +10,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/totest"
-	"pr-reviewer/internal/uitest"
+	"worklist/internal/github"
+	"worklist/internal/totest"
+	"worklist/internal/uitest"
 )
 
 // To test: the issues ready to test on the team's board, and the UI test of

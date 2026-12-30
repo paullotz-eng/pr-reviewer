@@ -1,4 +1,4 @@
-module pr-reviewer
+module worklist
 
 go 1.27.1
 

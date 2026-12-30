@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"pr-reviewer/internal/db"
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/prlist"
-	"pr-reviewer/internal/tasks"
-	"pr-reviewer/internal/totest"
+	"worklist/internal/db"
+	"worklist/internal/github"
+	"worklist/internal/prlist"
+	"worklist/internal/tasks"
+	"worklist/internal/totest"
 )
 
 var now = time.Date(2026, 12, 28, 12, 0, 0, 0, time.Local)

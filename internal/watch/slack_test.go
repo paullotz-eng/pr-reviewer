@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"pr-reviewer/internal/github"
-	"pr-reviewer/internal/review"
+	"worklist/internal/github"
+	"worklist/internal/review"
 )
 
 func TestPRLinks(t *testing.T) {

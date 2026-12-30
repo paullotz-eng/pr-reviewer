@@ -16,8 +16,8 @@ import (
 	"strconv"
 	"strings"
 
-	"pr-reviewer/internal/agent"
-	"pr-reviewer/internal/github"
+	"worklist/internal/agent"
+	"worklist/internal/github"
 )
 
 // Resolving a PR's merge conflicts: the base branch is merged into the PR's in
@@ -417,7 +417,7 @@ func mergeWords(ctx context.Context, c conflict) string {
 	if c.base == "" || c.ours == "" || c.theirs == "" {
 		return ""
 	}
-	dir, err := os.MkdirTemp("", "pr-reviewer-words-")
+	dir, err := os.MkdirTemp("", "worklist-words-")
 	if err != nil {
 		return ""
 	}

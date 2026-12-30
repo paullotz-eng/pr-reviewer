@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"pr-reviewer/internal/agent"
-	"pr-reviewer/internal/db"
+	"worklist/internal/agent"
+	"worklist/internal/db"
 )
 
 // conflictRepo has a PR branch "feat" and a "main" that clash in list.ts (one

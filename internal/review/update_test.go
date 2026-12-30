@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"pr-reviewer/internal/agent"
-	"pr-reviewer/internal/db"
+	"worklist/internal/agent"
+	"worklist/internal/db"
 )
 
 func fileDiffOf(name, line string, at int) string {
