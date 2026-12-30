@@ -21,7 +21,6 @@ import (
 	"worklist/internal/prlist"
 	"worklist/internal/queue"
 	"worklist/internal/review"
-	"worklist/internal/tasks"
 	"worklist/internal/totest"
 	"worklist/internal/uitest"
 )
@@ -169,7 +168,7 @@ func demoModel(t *testing.T) *model {
 	toTest := &totest.List{Me: "sam", Tester: tester, Board: &totest.Board{Owner: "acme", Number: 12, Status: "Ready for testing", Tested: "Ready for deployment"}}
 	toTest.Seed([]github.Issue{{Repo: "acme/shop", Number: 388, Title: "Customers can have an order gift-wrapped", Column: "Ready for testing"}})
 
-	m := newModel(t.Context(), App{Agent: "Claude", Tasks: tasks.New(d), Hidden: queue.NewHidden(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: agent.LoadUsage(d)})
+	m := newModel(t.Context(), App{Agent: "Claude", Hidden: queue.NewHidden(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: agent.LoadUsage(d)})
 	run(m, m.loadList(false))
 	run(m, m.loadMine(false))
 	run(m, m.loadBoard(false))

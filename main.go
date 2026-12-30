@@ -27,7 +27,6 @@ import (
 	"worklist/internal/prlist"
 	"worklist/internal/queue"
 	"worklist/internal/review"
-	"worklist/internal/tasks"
 	"worklist/internal/totest"
 	"worklist/internal/tui"
 	"worklist/internal/uitest"
@@ -174,7 +173,7 @@ func main() {
 		}
 	}
 
-	app := tui.App{Tasks: tasks.New(store), Hidden: queue.NewHidden(store), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: usage, Agent: ai.Name()}
+	app := tui.App{Hidden: queue.NewHidden(store), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Usage: usage, Agent: ai.Name()}
 	if s.notify {
 		app.Notify = watch.Notify
 	}

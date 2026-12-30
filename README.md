@@ -445,7 +445,6 @@ internal/uitest/       testing a PR, or an issue with its PRs, in a browser on
                        your local stack, and the HTML report
 internal/prlist/       the PRs to review and your own, their filters, and whether
                        yours can merge
-internal/tasks/        your own tasks (App.ShowTasks in internal/tui turns them on)
 internal/queue/        ranking what needs you next, from all of these
 internal/totest/       the issues to test on the board, and posting a test's
                        comment (ticking ACs, moving the issue)
@@ -453,7 +452,7 @@ internal/tui/          the terminal UI
 internal/cli/          the commands for agents and scripts
 ```
 
-`github`, `circleci`, `db`, and `agent` and `tasks` (which use `db`) don't depend on the rest; `review`
+`github`, `circleci`, `db`, and `agent` (which uses `db`) don't depend on the rest; `review`
 and `uitest` build on them, `watch` and `prlist` on `review`, `totest` on
-`uitest`, `queue` on `prlist`, `tasks` and `totest`, and `tui`
+`uitest`, `queue` on `prlist` and `totest`, and `tui`
 and `cli` on all of these except `watch`.

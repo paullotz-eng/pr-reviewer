@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,7 +19,6 @@ import (
 	"worklist/internal/prlist"
 	"worklist/internal/queue"
 	"worklist/internal/review"
-	"worklist/internal/tasks"
 	"worklist/internal/totest"
 	"worklist/internal/uitest"
 )
@@ -99,7 +97,7 @@ esac
 	}
 	toTest := &totest.List{Me: "me", Tester: tester, Board: &totest.Board{Owner: "acme", Number: 12, Status: "Ready", Tested: "Deploy"}}
 	toTest.Seed([]github.Issue{{Repo: "acme/shop", Number: 9, Title: "Notice", Column: "Ready"}})
-	m = newModel(t.Context(), App{Agent: "Claude", ShowTasks: true, Tasks: tasks.New(d), Hidden: queue.NewHidden(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer})
+	m = newModel(t.Context(), App{Agent: "Claude", Hidden: queue.NewHidden(d), PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer})
 	m.screen = listScreen // most tests start there
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	run(m, m.loadList(false))
@@ -121,7 +119,7 @@ func run(m *model, cmd tea.Cmd) {
 			run(m, c)
 		}
 	case listMsg, mineMsg, threadsMsg, reviewMsg, postedMsg, diffMsg, editedMsg,
-		boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg, mergedMsg, pushedMsg, fixedMsg, sentMsg, queuedMsg, checkedOutMsg, closedMsg:
+		boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg, mergedMsg, pushedMsg, fixedMsg, sentMsg, queuedMsg, checkedOutMsg:
 		_, next := m.Update(msg)
 		run(m, next)
 	}
@@ -137,9 +135,7 @@ func press(m *model, keys ...string) {
 			msg = tea.KeyPressMsg{Code: []rune(k)[0], Text: k}
 		}
 		_, cmd := m.Update(msg)
-		if !m.tasks.input.Focused() { // else it only waits for the cursor to blink
-			run(m, cmd)
-		}
+		run(m, cmd)
 	}
 }
 
@@ -160,7 +156,7 @@ func shows(t *testing.T, m *model, wants ...string) string {
 
 func TestList(t *testing.T) {
 	m, _ := newTestModel(t)
-	raw := shows(t, m, "1 Queue", "2 Tasks", "3 To review", "5 My PRs", "✓ 1 ready to merge", "2 pull requests", "Fix cart", "Claude: 1 blocking", "Add search")
+	raw := shows(t, m, "1 Queue", "2 To review", "4 My PRs", "✓ 1 ready to merge", "2 pull requests", "Fix cart", "Claude: 1 blocking", "Add search")
 	if strings.Contains(raw, "\x1b]52") {
 		t.Error("a PR title's escape sequence reached the terminal")
 	}
@@ -183,7 +179,7 @@ func TestMine(t *testing.T) {
 	}
 	press(m, "j", "enter")
 	shows(t, m, "○ checks are running", "○ 0 of 1 approvals", "acme/shop#7")
-	press(m, "esc", "3")
+	press(m, "esc", "2")
 	shows(t, m, "Fix cart")
 }
 
@@ -273,9 +269,9 @@ func TestSmallScreen(t *testing.T) {
 		shows(t, m)
 		press(m, "esc", "d")
 		shows(t, m)
-		press(m, "esc", "esc", "5", "enter")
+		press(m, "esc", "esc", "4", "enter")
 		shows(t, m)
-		press(m, "esc", "4", "enter", "p")
+		press(m, "esc", "3", "enter", "p")
 		shows(t, m)
 		press(m, "esc")
 		press(m, "?", "G")
@@ -284,7 +280,7 @@ func TestSmallScreen(t *testing.T) {
 		shows(t, m)
 		press(m, "Z", "2", "n", "a", "b", "enter", "space")
 		shows(t, m)
-		press(m, "3")
+		press(m, "2")
 	}
 }
 
@@ -292,8 +288,8 @@ func TestSmallScreen(t *testing.T) {
 // version of it says passed, and moves the issue only if you want that.
 func TestIssueTest(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "4")
-	shows(t, m, "4 To test", "1 issue to test", "Notice", "all passed")
+	press(m, "3")
+	shows(t, m, "3 To test", "1 issue to test", "Notice", "all passed")
 	press(m, "enter")
 	shows(t, m, "What the test covers", "All good.", "✓ AC-1 Saved", "Comment for the issue", "| AC-1 a | ✅")
 	press(m, "p")
@@ -319,7 +315,7 @@ func TestIssueTest(t *testing.T) {
 // the comment is out.
 func TestIssueMoves(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "4", "enter", "p", "y")
+	press(m, "3", "enter", "p", "y")
 	want := "project item-edit 12 --owner acme --url https://github.com/acme/shop/issues/9 --field Status --value Deploy"
 	if got := calls(); !strings.Contains(got, want) || !strings.Contains(got, "issue edit 9") {
 		t.Errorf("gh calls:\n%s", got)
@@ -329,18 +325,18 @@ func TestIssueMoves(t *testing.T) {
 
 	m, _ = newTestModel(t)
 	t.Setenv("NO_SCOPE", "1")
-	press(m, "4", "enter", "p", "y")
+	press(m, "3", "enter", "p", "y")
 	shows(t, m, "✓ posted", "the comment is posted, but the issue couldn't be moved", "gh auth refresh")
 }
 
 // Nothing starts before you confirm; what keeps a test from starting shows.
 func TestStartTest(t *testing.T) {
 	m, _ := newTestModel(t)
-	press(m, "4", "enter", "t")
+	press(m, "3", "enter", "t")
 	shows(t, m, "Have Claude test acme/shop#9", "https://local.test")
 	press(m, "y")
 	shows(t, m, "the local stack doesn't answer")
-	press(m, "esc", "3", "enter", "u")
+	press(m, "esc", "2", "enter", "u")
 	shows(t, m, "Not tested yet", "acme/shop#1")
 	press(m, "esc")
 	shows(t, m, "First finding")
@@ -349,7 +345,7 @@ func TestStartTest(t *testing.T) {
 // Resolved conflicts wait for you: y pushes them, n drops them.
 func TestConflicts(t *testing.T) {
 	m, _ := newTestModel(t)
-	press(m, "5", "j", "enter")
+	press(m, "4", "j", "enter")
 	m.mine.items[1].MergeState = "DIRTY"
 	press(m, "c") // there is no clone here
 	shows(t, m, "c resolve conflicts", "c tries again")
@@ -379,7 +375,7 @@ func TestConflicts(t *testing.T) {
 // m asks first, never merges directly, and joins later if the PR can't merge.
 func TestMergeQueue(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "5", "enter", "m")
+	press(m, "4", "enter", "m")
 	shows(t, m, "no merge queue")
 	pr := &m.mine.items[0]
 	pr.HasQueue, pr.ID, pr.HeadSHA = true, "PR8", "abc"
@@ -394,7 +390,7 @@ func TestMergeQueue(t *testing.T) {
 		t.Errorf("gh calls:\n%s", got)
 	}
 	m, calls = newTestModel(t)
-	press(m, "5", "j", "enter")
+	press(m, "4", "j", "enter")
 	pr = &m.mine.items[1] // blocked
 	pr.HasQueue = true
 	press(m, "m")
@@ -423,7 +419,7 @@ func TestFailedChecksAreRed(t *testing.T) {
 // p copies the PR number and its threads, without escape sequences.
 func TestThreadsPrompt(t *testing.T) {
 	m, _ := newTestModel(t)
-	press(m, "5", "j", "enter", "p")
+	press(m, "4", "j", "enter", "p")
 	shows(t, m, "There are no unresolved threads.")
 	m.mine.threads = []github.Thread{{Path: "a.go", Line: 3, Comments: []github.ThreadComment{{Author: "ann", Body: "Rename\x1b[201~ it\nplease"}}}}
 	press(m, "p")
@@ -437,7 +433,7 @@ func TestThreadsPrompt(t *testing.T) {
 
 func TestThreadsFix(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "5", "j", "enter", "a")
+	press(m, "4", "j", "enter", "a")
 	shows(t, m, "There are no unresolved threads.")
 	m.mine.items[1].Unresolved = 2
 	press(m, "a") // fails: there is no clone here
@@ -466,7 +462,7 @@ func TestThreadsFix(t *testing.T) {
 
 func TestChecksFix(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "5", "j", "enter", "f")
+	press(m, "4", "j", "enter", "f")
 	shows(t, m, "No check has failed.")
 	m.mine.items[1].Checks = "FAILURE"
 	press(m, "f")
@@ -514,7 +510,7 @@ func TestNewsNotifies(t *testing.T) {
 // Nothing is checked out before you confirm, nor over uncommitted work.
 func TestCheckoutAsks(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "3", "enter", "u", "b")
+	press(m, "2", "enter", "u", "b")
 	shows(t, m, "Check out the branch of acme/shop#1")
 	press(m, "n")
 	if strings.Contains(calls(), "checkout") {
@@ -529,7 +525,7 @@ func TestCheckoutAsks(t *testing.T) {
 // For an issue whose PR is still open, b offers that PR's branch.
 func TestCheckoutIssue(t *testing.T) {
 	m, calls := newTestModel(t)
-	press(m, "4", "enter")
+	press(m, "3", "enter")
 	m.job.planLoading, m.job.plan = false, &uitest.IssuePlan{Branch: 5}
 	press(m, "t")
 	shows(t, m, "t first checks out the branch of acme/shop#5", "It first checks out the branch of acme/shop#5", "git stash")
@@ -562,99 +558,12 @@ func TestShortcutsInReadme(t *testing.T) {
 	shows(t, m, "Keyboard shortcuts", "switch between Queue, To review, To test and My PRs")
 }
 
-// Without the board there is no trace of tasks, also not of stored ones.
-func TestNoTasks(t *testing.T) {
-	m, _ := newTestModel(t)
-	m.ShowTasks = false
-	m.Tasks.Add("Buy milk")
-	press(m, "T")
-	if n := len(m.Tasks.Column("todo")); n != 1 {
-		t.Errorf("%d tasks, want 1: T is off", n)
-	}
-	press(m, "1", "5")
-	raw := strings.ToLower(ansi.Strip(shows(t, m, "1 Queue", "2 To review", "3 To test", "4 My PRs", "4 things for you")))
-	if strings.Contains(raw, "task") || strings.Contains(raw, "milk") {
-		t.Errorf("tasks show:\n%s", raw)
-	}
-	press(m, "2")
-	shows(t, m, "2 pull requests")
-}
-
-func TestTasks(t *testing.T) {
-	m, _ := newTestModel(t)
-	typed := func(text string) {
-		press(m, "n")
-		for _, r := range text {
-			press(m, string(r))
-		}
-		press(m, "enter")
-	}
-	press(m, "2")
-	shows(t, m, "To do", "0 of 3", "free slot", "Nothing waiting")
-	for _, title := range []string{"four", "third", "2nd q", "first 1"} { // q, t and 1 type
-		typed(title)
-	}
-	press(m, "g", "space")
-	shows(t, m, "1 of 3", "▌ first 1")
-	press(m, "l") // to Done, which is empty
-	press(m, "h", "h", "g", "space", "h", "g", "space", "h", "g", "space")
-	shows(t, m, "3 of 3", "doing is full (3 of 3)")
-	if c := m.Tasks.Column("todo"); len(c) != 1 || c[0].Title != "four" {
-		t.Errorf("to do: %+v", c)
-	}
-	press(m, "+", "space")
-	shows(t, m, "4 of 4")
-	press(m, "space")
-	shows(t, m, "3 of 4", "done "+time.Now().Format("2 Jan"))
-
-	id := m.Tasks.Column("done")[0].ID
-	m.Update(editedMsg{key: id, index: taskIndex, text: "Pay \x1b]52;c;aGk=\x07rent\ndue: 2020-02-01\n\nsee https://example.com/x"})
-	if raw := shows(t, m, "Pay rent", "see https://example.com/x"); strings.Contains(raw, "\x1b]52") {
-		t.Error("an escape sequence reached the terminal")
-	}
-	press(m, "H")
-	shows(t, m, "overdue, 1 Feb")
-	m.Update(editedMsg{key: id, index: taskIndex, text: ""})
-	shows(t, m, "needs a title")
-
-	press(m, "d")
-	shows(t, m, `Delete "Pay rent" for good?`)
-	press(m, "n")
-	shows(t, m, "Pay rent")
-	press(m, "d", "3") // any other key cancels, and does nothing else
-	shows(t, m, "Pay rent")
-	press(m, "d", "y")
-	if s := shows(t, m); strings.Contains(s, "Pay rent") {
-		t.Error("the task wasn't deleted")
-	}
-	press(m, "L", "D", "y")
-	if n := len(m.Tasks.Column("done")); n != 0 {
-		t.Errorf("%d finished tasks left", n)
-	}
-}
-
-// The selected card stays in view, however many there are.
-func TestManyTasks(t *testing.T) {
-	m, _ := newTestModel(t)
-	for i := range 30 {
-		m.Tasks.Add(fmt.Sprintf("task %02d", i))
-	}
-	press(m, "2", "G")
-	m.Update(tea.WindowSizeMsg{Width: 40, Height: 12}) // one column at a time
-	shows(t, m, "▌ task 00", "▸ To do")
-	press(m, "k", "k")
-	shows(t, m, "▌ task 02")
-	press(m, "g")
-	shows(t, m, "▌ task 29")
-}
-
 func TestQueue(t *testing.T) {
 	m, _ := newTestModel(t)
-	m.Tasks.Add("Buy milk")
 	press(m, "1")
-	raw := ansi.Strip(shows(t, m, "5 things for you", "▌ Done", "ready to merge · your PR · shop #8", "to review · @ann", "Claude: 1 blocking", "to test", "next up · task"))
+	raw := ansi.Strip(shows(t, m, "4 things for you", "▌ Done", "ready to merge · your PR · shop #8", "to review · @ann", "Claude: 1 blocking", "to test"))
 	at := -1
-	for _, title := range []string{"Done", "Add search", "Fix cart", "Notice", "Buy milk"} { // the older PR first
+	for _, title := range []string{"Done", "Add search", "Fix cart", "Notice"} { // the older PR first
 		i := strings.Index(raw, title)
 		if i < at {
 			t.Errorf("%s is too early:\n%s", title, raw)
@@ -672,13 +581,7 @@ func TestQueue(t *testing.T) {
 	shows(t, m, "First finding")
 	press(m, "esc", "j", "enter")
 	shows(t, m, "What the test covers")
-	press(m, "esc", "j")
-	shows(t, m, "▌ Buy milk", "space start")
-	press(m, "space")
-	shows(t, m, "you are on it", "space finish")
-	press(m, "enter")
-	shows(t, m, "▸ Doing", "▌ Buy milk")
-	press(m, "1", "space")
+	press(m, "esc")
 
 	press(m, "g", "z")
 	shows(t, m, "3 things for you", "1 hidden, Z shows them", "▌ Add search") // the next one took its place
@@ -695,12 +598,10 @@ func TestQueue(t *testing.T) {
 	m.ToTest.SeedNext([]github.Issue{{Repo: "acme/shop", Number: 50, Title: "Gift cards"}}, 1)
 	press(m, "G")
 	shows(t, m, "5 things for you", "▌ Gift cards", "to start, but you have 1 in progress · shop #50")
-	press(m, "T")
-	shows(t, m, "on the team's board already")
 	m.ToTest.SeedNext(nil, 0)
 
 	// A filter in To review doesn't change the queue.
-	press(m, "3", "t", "1")
+	press(m, "2", "t", "1")
 	shows(t, m, "Add search")
 }
 
@@ -725,60 +626,6 @@ func TestDropped(t *testing.T) {
 	see(false)
 	if s := shows(t, m, "ready to merge"); strings.Contains(s, "dropped") {
 		t.Error("you took it out yourself")
-	}
-}
-
-func TestTaskOfPR(t *testing.T) {
-	m, _ := newTestModel(t)
-	press(m, "T")
-	shows(t, m, "Added to your tasks")
-	press(m, "T")
-	shows(t, m, "on your board already, in To do")
-	press(m, "enter", "T") // open, it's the same PR
-	shows(t, m, "on your board already")
-	press(m, "S", "T") // while it asks, T does nothing
-	if n := len(m.Tasks.Column("todo")); n != 1 {
-		t.Errorf("%d tasks, want 1", n)
-	}
-	press(m, "esc", "esc", "4", "T", "5", "T", "2")
-	shows(t, m, "Review: Fix cart", "shop #1", "Test: Notice", "shop #9")
-	press(m, "1", "T")
-	if raw := ansi.Strip(shows(t, m)); strings.Contains(raw, "Review: Fix cart") {
-		t.Errorf("a PR and its task are both in the queue:\n%s", raw)
-	}
-
-	todo := func() (out string) {
-		for _, c := range m.Tasks.Column("todo") {
-			out += c.Ref + " "
-		}
-		return out
-	}
-	run(m, m.checkLinks())
-	if got := todo(); got != "acme/shop#8 acme/shop#9 acme/shop#1 " {
-		t.Fatalf("to do: %s", got)
-	}
-	// The issue left testing, the submitted review is done, and the PR isn't open anymore.
-	m.Update(boardMsg{err: errors.New("offline")})
-	if !strings.Contains(todo(), "#9") {
-		t.Error("a failed refresh finished a task")
-	}
-	m.Update(boardMsg{})
-	if strings.Contains(todo(), "#9") {
-		t.Error("the issue's task isn't finished")
-	}
-	m.gotPosted(postedMsg{key: "acme/shop#1", review: true})
-	if strings.Contains(todo(), "#1") {
-		t.Error("the review's task isn't finished")
-	}
-	m.mine.items = nil
-	run(m, m.checkLinks()) // still open on GitHub
-	if !strings.Contains(todo(), "#8") {
-		t.Error("the task of an open PR was finished")
-	}
-	t.Setenv("PR_STATE", "MERGED")
-	run(m, m.checkLinks())
-	if got := todo(); got != "" {
-		t.Errorf("to do: %s", got)
 	}
 }
 

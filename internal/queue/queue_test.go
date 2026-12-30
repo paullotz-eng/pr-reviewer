@@ -9,7 +9,6 @@ import (
 	"worklist/internal/db"
 	"worklist/internal/github"
 	"worklist/internal/prlist"
-	"worklist/internal/tasks"
 	"worklist/internal/totest"
 )
 
@@ -65,9 +64,6 @@ func TestBuild(t *testing.T) {
 		},
 		Issues: []totest.Item{{Issue: github.Issue{Repo: "a/b", Number: 30, Title: "issue"}}, {Issue: github.Issue{Repo: "a/b", Number: 31, Title: "tested"}, StatusKind: "posted"},
 			{Issue: github.Issue{Repo: "a/b", Number: 35, Title: "solved by you"}, Mine: true}},
-		Doing: []tasks.Card{{ID: "x", Title: "doing"}, {ID: "y", Title: "doing, about #20", Link: tasks.Link{Ref: "a/b#20"}}},
-		Todo:  []tasks.Card{{ID: "1", Title: "today", Due: "2026-12-28"}, {ID: "2", Title: "next", Due: "2026-12-29"}, {ID: "3", Title: "late", Due: "2026-12-01"}, {ID: "4", Title: "after"}},
-		Limit: 3,
 	}
 	list := func() (out string) {
 		items, _ := Build(s, now)
@@ -87,14 +83,10 @@ threads: 2 unresolved threads
 team, reviewed: 2 people reviewed it
 older: to review
 newer: to review
-late: overdue
-today: due today
-doing: you are on it
 issue: to test
 reviewed by one: 1 person reviewed it
 approved, pushed: new commits since you approved
 team, approved: has its approvals already
-next: next up
 `
 	if got := list(); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
@@ -102,11 +94,6 @@ next: next up
 	if _, old := Build(s, now); old != 1 {
 		t.Errorf("old = %d, want 1", old)
 	}
-	s.Limit = 2
-	if got := list(); strings.Contains(got, "next up") {
-		t.Error("doing is full: no new task should start")
-	}
-
 	s.Start = []github.Issue{{Repo: "a/b", Number: 40, Title: "todo"}}
 	if got := list(); !strings.Contains(got, "issue: to test\ntodo: to start\nreviewed by one") {
 		t.Errorf("free: starting comes after testing:\n%s", got)

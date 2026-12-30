@@ -8,7 +8,7 @@ import (
 )
 
 // The list of keyboard shortcuts, opened with ?. README.md has the same list;
-// a test compares them. The keys for tasks aren't in it while App.ShowTasks is off.
+// a test compares them.
 
 type shortcut struct{ keys, does string }
 

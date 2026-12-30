@@ -1,23 +1,17 @@
 package tui
 
 import (
-	"context"
 	"fmt"
-	"log"
 	"slices"
 	"strings"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
-	"worklist/internal/github"
 	"worklist/internal/queue"
-	"worklist/internal/tasks"
-	"worklist/internal/totest"
 )
 
-// The queue: what needs you next, from all the other views. And T, which puts
-// a PR or issue on your board; its task is finished when the PR or issue is.
+// The queue: what needs you next, from all the other views.
 
 type nextModel struct {
 	cursor  string // ID of the selected item
@@ -33,9 +27,6 @@ type nextModel struct {
 func (m *model) next() (items []queue.Item, hidden, old int) {
 	s := queue.Sources{Mine: m.mine.items, Dropped: m.queue.dropped, Reviews: m.list.waiting, Issues: m.test.items}
 	s.Start, s.Busy = m.ToTest.Next()
-	if m.ShowTasks {
-		s.Todo, s.Doing, s.Limit = m.tasks.columns[0], m.tasks.columns[1], m.tasks.limit
-	}
 	all, old := queue.Build(s, time.Now())
 	var away []queue.Item
 	for _, i := range all {
@@ -52,6 +43,9 @@ func (m *model) next() (items []queue.Item, hidden, old int) {
 	return items, hidden, old
 }
 
+// loadHidden reads what is hidden: another open app may have changed it.
+func (m *model) loadHidden() { m.queue.hidden = m.Hidden.Now(time.Now()) }
+
 // index is the selected item. If it's done, the one that took its place.
 func (q *nextModel) index(items []queue.Item) int {
 	if i := slices.IndexFunc(items, func(i queue.Item) bool { return i.ID() == q.cursor }); i >= 0 {
@@ -62,11 +56,11 @@ func (q *nextModel) index(items []queue.Item) int {
 
 func (m *model) nextKey(k tea.KeyPressMsg) tea.Cmd {
 	q := &m.queue
-	defer m.loadTasks()
+	defer m.loadHidden()
 	switch k.String() {
 	case "r":
 		m.list.loading, m.mine.loading, m.test.loading = true, true, true
-		return tea.Batch(m.loadList(true), m.loadMine(true), m.loadBoard(true), m.checkLinks())
+		return tea.Batch(m.loadList(true), m.loadMine(true), m.loadBoard(true))
 	case "Z":
 		if _, hidden, _ := m.next(); hidden == 0 && !q.all {
 			m.status = "Nothing is hidden."
@@ -97,25 +91,7 @@ func (m *model) nextKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case "o":
-		if url := itemURL(it); url != "" {
-			return openBrowser(url)
-		}
-		m.status = "this task has no link"
-		return nil
-	case "space":
-		if it.Task != nil {
-			to := tasks.Statuses[slices.Index(tasks.Statuses, it.Task.Status)+1]
-			if err := m.Tasks.Move(it.Task.ID, to, 0); err != nil {
-				m.fail(err)
-			}
-			// It gets another reason, and so another place: stay on it.
-			m.loadTasks()
-			items, _, _ = m.next()
-			if i := slices.IndexFunc(items, func(i queue.Item) bool { return i.Task != nil && i.Task.ID == it.Task.ID }); i >= 0 {
-				q.cursor = items[i].ID()
-			}
-		}
-		return nil
+		return openBrowser(itemURL(it))
 	case "enter", "l", "right":
 		switch {
 		case it.Mine != nil:
@@ -128,8 +104,6 @@ func (m *model) nextKey(k tea.KeyPressMsg) tea.Cmd {
 		case it.Start != nil:
 			return openBrowser(it.Start.URL)
 		}
-		m.screen = tasksScreen
-		m.tasks.column, m.tasks.cursor = slices.Index(tasks.Statuses, it.Task.Status), it.Task.ID
 		return nil
 	}
 	q.at = move(k.String(), i, len(items), m.listRows()/2)
@@ -145,10 +119,8 @@ func itemURL(i queue.Item) string {
 		return i.Review.URL
 	case i.Issue != nil:
 		return i.Issue.URL
-	case i.Start != nil:
-		return i.Start.URL
 	}
-	return taskURL(*i.Task)
+	return i.Start.URL
 }
 
 func (m *model) nextView() (head, body, keys string) {
@@ -200,12 +172,6 @@ func (m *model) nextView() (head, body, keys string) {
 		hide = "z back in the queue"
 	}
 	keys = "enter open · " + hide
-	if m.ShowTasks {
-		keys += " · T add to tasks"
-	}
-	if len(items) > 0 && items[sel].Task != nil {
-		keys = "enter show on the board · space " + map[tasks.Status]string{"todo": "start", "doing": "finish"}[items[sel].Task.Status] + " · " + hide
-	}
 	return head, strings.Join(lines, "\n"), keys + " · o browser · r refresh · tab next view · ? all keys · q quit"
 }
 
@@ -227,11 +193,6 @@ func (m *model) nextItem(it queue.Item, selected bool) string {
 		style = red
 	case queue.Threads, queue.TeamReviewed, queue.OtherNew:
 		style = yellow
-	case queue.Due:
-		style = yellow
-		if it.Why == "overdue" {
-			style = red
-		}
 	case queue.Test:
 		style = purple
 	case queue.Start:
@@ -258,9 +219,6 @@ func (m *model) nextItem(it queue.Item, selected bool) string {
 	if is := it.Issue; is != nil && is.Status != "" {
 		meta = append(meta, statusStyle(is.StatusKind).Render(is.Status))
 	}
-	if it.Task != nil {
-		meta = append(meta, faint.Render("task"))
-	}
 	switch until {
 	case "tomorrow":
 		meta = append(meta, "hidden until tomorrow")
@@ -277,143 +235,4 @@ func (m *model) nextItem(it queue.Item, selected bool) string {
 func shortRef(ref string) string {
 	_, name, _ := strings.Cut(clean(ref), "/")
 	return strings.Replace(name, "#", " #", 1)
-}
-
-// addTask puts the selected PR or issue on the board.
-func (m *model) addTask() {
-	title, link, ok := m.selection()
-	if !ok {
-		return
-	}
-	if status, added := m.Tasks.AddLinked(oneLine(title), link); added {
-		m.status = "✓ Added to your tasks. It moves to Done when the " + map[bool]string{false: "PR", true: "issue"}[link.Issue] + " is done."
-	} else {
-		m.status = "It is on your board already, in " + columnNames[status] + "."
-	}
-	m.loadTasks()
-}
-
-// selection is the PR or issue that is selected or open, as a task.
-func (m *model) selection() (title string, link tasks.Link, ok bool) {
-	pr := func(p github.PR) (string, tasks.Link, bool) {
-		title := p.Title
-		if m.Mine == nil || p.Author != m.Mine.Me {
-			title = "Review: " + title
-		}
-		return title, tasks.Link{Ref: p.Key(), URL: p.URL}, true
-	}
-	issue := func(repo string, n int, title, url string) (string, tasks.Link, bool) {
-		return "Test: " + title, tasks.Link{Ref: github.Key(repo, n), URL: url, Issue: true}, true
-	}
-	switch m.screen {
-	case nextScreen:
-		items, _, _ := m.next()
-		if len(items) == 0 {
-			break
-		}
-		switch it := items[m.queue.index(items)]; {
-		case it.Mine != nil:
-			return pr(it.Mine.PR)
-		case it.Review != nil:
-			return pr(it.Review.PR)
-		case it.Issue != nil:
-			return issue(it.Issue.Repo, it.Issue.Number, it.Issue.Title, it.Issue.URL)
-		case it.Start != nil:
-			m.status = "It is on the team's board already."
-			return "", tasks.Link{}, false
-		}
-		m.status = "It is a task already."
-	case listScreen:
-		if prs := m.list.shown(); len(prs) > 0 {
-			return pr(prs[m.list.index(prs)].PR)
-		}
-	case mineScreen, minePRScreen:
-		if l := &m.mine; len(l.items) > 0 {
-			return pr(l.items[l.index()].PR)
-		}
-	case testScreen:
-		if l := &m.test; len(l.items) > 0 {
-			is := l.items[l.index()]
-			return issue(is.Repo, is.Number, is.Title, is.URL)
-		}
-	case reviewScreen:
-		return pr(m.open.pr)
-	case jobScreen:
-		if j := m.job; j.issue {
-			return issue(j.repo, j.n, j.title, j.url)
-		}
-		m.status = "Add the PR from its own page."
-	}
-	return "", tasks.Link{}, false
-}
-
-// prompting reports whether the screen waits for an answer.
-func (m *model) prompting() bool {
-	return m.screen == reviewScreen && m.open.prompt != noPrompt ||
-		m.screen == jobScreen && m.job.prompt != noTestPrompt ||
-		m.screen == minePRScreen && m.mine.queueing != ""
-}
-
-type closedMsg struct{ refs []string }
-
-// checkLinks looks up the PRs your open tasks are about, unless the lists
-// have them: those are open.
-func (m *model) checkLinks() tea.Cmd {
-	open := map[string]bool{}
-	for _, pr := range m.mine.items {
-		open[pr.Key()] = true
-	}
-	for _, pr := range m.list.waiting {
-		open[pr.Key()] = true
-	}
-	var refs []string
-	for _, c := range slices.Concat(m.tasks.columns[0], m.tasks.columns[1]) {
-		if c.Ref != "" && !c.Issue && !open[c.Ref] {
-			refs = append(refs, c.Ref)
-		}
-	}
-	if refs == nil {
-		return nil
-	}
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(m.ctx, 30*time.Second)
-		defer cancel()
-		var closed []string
-		for _, ref := range refs {
-			var n int
-			repo, num, _ := strings.Cut(ref, "#")
-			fmt.Sscan(num, &n)
-			if _, isOpen, err := github.View(ctx, repo, n); err != nil {
-				log.Printf("looking up %s: %v", ref, err)
-			} else if !isOpen {
-				closed = append(closed, ref)
-			}
-		}
-		return closedMsg{closed}
-	}
-}
-
-// issuesLeft finishes the tasks about issues that aren't in testing anymore.
-func (m *model) issuesLeft() {
-	var gone []string
-	for _, c := range slices.Concat(m.tasks.columns[0], m.tasks.columns[1]) {
-		if c.Issue && !slices.ContainsFunc(m.test.items, func(i totest.Item) bool { return i.Key() == c.Ref }) {
-			gone = append(gone, c.Ref)
-		}
-	}
-	m.finish(gone...)
-}
-
-// finish moves the tasks about these PRs and issues to Done.
-func (m *model) finish(refs ...string) {
-	for _, c := range slices.Concat(m.tasks.columns[0], m.tasks.columns[1]) {
-		if c.Ref != "" && slices.Contains(refs, c.Ref) {
-			if err := m.Tasks.Move(c.ID, "done", 0); err != nil {
-				log.Printf("finishing the task about %s: %v", c.Ref, err)
-				continue
-			}
-			log.Printf("finished the task %q: %s is done", c.Title, c.Ref)
-		}
-	}
-	m.loadTasks()
 }

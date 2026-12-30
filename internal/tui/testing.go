@@ -269,7 +269,6 @@ func (m *model) testUpdate(msg tea.Msg) tea.Cmd {
 		m.test.loading, m.test.err = false, msg.err
 		if msg.err == nil {
 			m.test.items = msg.items
-			m.issuesLeft()
 		}
 	case planMsg:
 		if j := m.jobs[msg.key]; j != nil {

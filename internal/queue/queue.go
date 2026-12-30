@@ -1,5 +1,5 @@
-// Package queue ranks what needs you next: your PRs, reviews, issues to test
-// and tasks in one list. What waits for someone else is left out.
+// Package queue ranks what needs you next: your PRs, reviews and issues
+// in one list. What waits for someone else is left out.
 package queue
 
 import (
@@ -12,7 +12,6 @@ import (
 	"worklist/internal/db"
 	"worklist/internal/github"
 	"worklist/internal/prlist"
-	"worklist/internal/tasks"
 	"worklist/internal/totest"
 )
 
@@ -28,17 +27,14 @@ const (
 	Threads                   // a PR of yours has threads or change requests to answer
 	TeamReviewed              // a teammate's PR that others reviewed, but that isn't approved
 	OtherNew                  // anyone else's PR that nobody reviewed yet, or that lost your approval
-	Due                       // tasks due today or before
-	Doing                     // tasks you started
 	Test                      // issues to test that someone else solved
 	Start                     // issues to start, while you work on none and the board has room
 	OtherReviewed             // anyone else's PR that others reviewed
 	Approved                  // PRs that don't need your review to merge
-	StartNew                  // the next task, while there is room for one
 	StartMore                 // issues to start while you already work on one
 )
 
-// Item is a line of the queue. One of Mine, Review, Issue, Start and Task is set.
+// Item is a line of the queue. One of Mine, Review, Issue and Start is set.
 type Item struct {
 	Rank   Rank
 	Title  string
@@ -47,10 +43,9 @@ type Item struct {
 	Review *prlist.Item
 	Issue  *totest.Item  // to test
 	Start  *github.Issue // to work on
-	Task   *tasks.Card
 }
 
-// Ref is the PR or issue the item is about, "" = none.
+// Ref is the PR or issue the item is about.
 func (i Item) Ref() string {
 	switch {
 	case i.Mine != nil:
@@ -61,24 +56,14 @@ func (i Item) Ref() string {
 		return i.Issue.Key()
 	case i.Start != nil:
 		return i.Start.Key()
-	case i.Task != nil:
-		return i.Task.Ref
 	}
 	return ""
-}
-
-// key identifies the item, whatever its reason.
-func (i Item) key() string {
-	if i.Task != nil {
-		return i.Task.ID
-	}
-	return i.Ref()
 }
 
 // ID identifies the item with its reason: what you hid until tomorrow comes
 // back earlier when there is another reason for it.
 func (i Item) ID() string {
-	id := i.key()
+	id := i.Ref()
 	if i.Review != nil { // a review by someone else changes its rank, but is no reason to come back
 		reason := "review"
 		if a := i.Review.Approval; a != nil && a.Dismissed {
@@ -102,9 +87,6 @@ type Sources struct {
 	Issues  []totest.Item
 	Start   []github.Issue // issues there is room to start
 	Busy    int            // issues you are working on
-	Todo    []tasks.Card
-	Doing   []tasks.Card
-	Limit   int // tasks in doing
 }
 
 // stale is how long a PR can go without an update before its review is left out.
@@ -131,25 +113,6 @@ func Build(s Sources, now time.Time) (items []Item, old int) {
 		items = append(items, Item{Rank: rank, Title: pr.Title, Why: why, Review: &pr})
 	}
 
-	today := tasks.Day(now)
-	task := func(c tasks.Card, rank Rank, why string) {
-		items = append(items, Item{Rank: rank, Title: c.Title, Why: why, Task: &c})
-	}
-	due := func(c tasks.Card) bool { return c.Due != "" && c.Due <= today }
-	all := slices.DeleteFunc(slices.Concat(s.Doing, s.Todo), func(c tasks.Card) bool { return !due(c) })
-	slices.SortStableFunc(all, func(a, b tasks.Card) int { return cmp.Compare(a.Due, b.Due) })
-	for _, c := range all {
-		if c.Due < today {
-			task(c, Due, "overdue")
-		} else {
-			task(c, Due, "due today")
-		}
-	}
-	for _, c := range s.Doing {
-		if !due(c) {
-			task(c, Doing, "you are on it")
-		}
-	}
 	for _, is := range s.Issues {
 		if is.StatusKind != "posted" && !is.Mine {
 			items = append(items, Item{Rank: Test, Title: is.Title, Why: "to test", Issue: &is})
@@ -162,17 +125,11 @@ func Build(s Sources, now time.Time) (items []Item, old int) {
 		}
 		items = append(items, Item{Rank: rank, Title: is.Title, Why: why, Start: &is})
 	}
-	if len(s.Doing) < s.Limit {
-		if i := slices.IndexFunc(s.Todo, func(c tasks.Card) bool { return !due(c) }); i >= 0 {
-			task(s.Todo[i], StartNew, "next up")
-		}
-	}
-
-	// Issues and tasks have no date here: they keep the order of their board.
+	// Issues have no date here: they keep the order of their board.
 	slices.SortStableFunc(items, func(a, b Item) int {
 		return cmp.Or(cmp.Compare(a.Rank, b.Rank), a.opened().Compare(b.opened()))
 	})
-	// A task about a PR or issue that is listed itself would be there twice.
+	// An issue to test and to start, say, would be there twice.
 	seen := map[string]bool{}
 	items = slices.DeleteFunc(items, func(i Item) bool {
 		ref := i.Ref()
@@ -183,7 +140,7 @@ func Build(s Sources, now time.Time) (items []Item, old int) {
 	return items, old
 }
 
-// opened is when the item's PR was opened, zero for issues and tasks.
+// opened is when the item's PR was opened, zero for issues.
 func (i Item) opened() time.Time {
 	switch {
 	case i.Mine != nil:
@@ -267,30 +224,33 @@ func mine(pr prlist.MineItem, dropped bool) (Rank, string, bool) {
 }
 
 // Hidden is what you hid from the queue: until tomorrow or another reason, by
-// the item's ID, or always, by its key.
+// the item's ID, or always, by its Ref.
 type Hidden struct{ table *db.Table[string] }
 
 const always = "always" // stored instead of the day
+
+// day is t's date, like 2026-12-28.
+func day(t time.Time) string { return t.Local().Format(time.DateOnly) }
 
 // NewHidden returns what is stored in d.
 func NewHidden(d *db.DB) *Hidden { return &Hidden{db.NewTable[string](d, "hidden")} }
 
 // Hide leaves an item out until tomorrow, or until there is another reason for it.
 func (h *Hidden) Hide(i Item, now time.Time) {
-	day := tasks.Day(now)
-	h.table.Put(i.ID(), &day)
+	v := day(now)
+	h.table.Put(i.ID(), &v)
 }
 
 // HideAlways leaves an item out, whatever the reason, until you show it again.
 func (h *Hidden) HideAlways(i Item) {
 	v := always
-	h.table.Put(i.key(), &v)
+	h.table.Put(i.Ref(), &v)
 }
 
 // Show puts an item back.
 func (h *Hidden) Show(i Item) {
 	h.table.Delete(i.ID())
-	h.table.Delete(i.key())
+	h.table.Delete(i.Ref())
 }
 
 // Clear shows everything again.
@@ -307,7 +267,7 @@ type HiddenNow map[string]string
 func (h *Hidden) Now(now time.Time) HiddenNow {
 	out := HiddenNow{}
 	for id, v := range h.table.All() {
-		if *v == always || *v == tasks.Day(now) {
+		if *v == always || *v == day(now) {
 			out[id] = *v
 		} else {
 			h.table.Delete(id)
@@ -319,7 +279,7 @@ func (h *Hidden) Now(now time.Time) HiddenNow {
 // Until says how long an item is hidden: "always", "tomorrow" or "" = it isn't.
 func (h HiddenNow) Until(i Item) string {
 	switch {
-	case h[i.key()] == always:
+	case h[i.Ref()] == always:
 		return always
 	case h[i.ID()] != "":
 		return "tomorrow"

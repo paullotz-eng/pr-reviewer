@@ -20,7 +20,6 @@ import (
 	"worklist/internal/prlist"
 	"worklist/internal/queue"
 	"worklist/internal/review"
-	"worklist/internal/tasks"
 	"worklist/internal/totest"
 	"worklist/internal/uitest"
 )
@@ -31,7 +30,6 @@ import (
 
 // App is what the terminal UI works on.
 type App struct {
-	Tasks    *tasks.Store // your own tasks
 	Hidden   *queue.Hidden
 	PRs      *prlist.List // to review
 	Mine     *prlist.Mine // your own
@@ -41,8 +39,6 @@ type App struct {
 	Notify   func(title, body string) // desktop notification, nil = off
 	Agent    string                   // its name, like Claude
 	Usage    *agent.UsageTracker
-
-	ShowTasks bool // the task board, and tasks in the queue; off for now
 }
 
 // Run shows the app until the user quits or ctx is cancelled.
@@ -56,7 +52,6 @@ type screen int
 const (
 	listScreen   screen = iota
 	nextScreen          // what needs you next
-	tasksScreen         // your tasks
 	mineScreen          // your PRs
 	minePRScreen        // one of them: what it needs to merge, and its open threads
 	testScreen          // the issues to test
@@ -76,7 +71,6 @@ type model struct {
 	before        screen // what the help covers
 	helpTop       int
 	queue         nextModel
-	tasks         tasksModel
 	list          listModel
 	mine          mineModel
 	test          testModel
@@ -104,7 +98,6 @@ func newModel(ctx context.Context, a App) *model {
 	m := &model{
 		App: a, ctx: ctx, width: 80, height: 24, screen: nextScreen,
 		queue:  nextModel{dropped: map[string]bool{}},
-		tasks:  newTasksModel(),
 		list:   listModel{input: in, loading: true, filter: prlist.Filter{Sort: "updated"}},
 		mine:   mineModel{loading: true},
 		test:   testModel{loading: true},
@@ -113,7 +106,7 @@ func newModel(ctx context.Context, a App) *model {
 		merges: map[string]*mergeModel{},
 		fixes:  map[string]*fixModel{},
 	}
-	m.loadTasks()
+	m.loadHidden()
 	return m
 }
 
@@ -162,7 +155,7 @@ type (
 )
 
 func (m *model) Init() tea.Cmd {
-	return tea.Batch(m.loadList(false), m.loadMine(false), m.loadBoard(false), m.checkLinks(), m.spinTick(), refreshTick())
+	return tea.Batch(m.loadList(false), m.loadMine(false), m.loadBoard(false), m.spinTick(), refreshTick())
 }
 
 // spinTick redraws: fast while a spinner shows, else just for the "5m ago"s.
@@ -183,14 +176,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(msg.Width, 20), max(msg.Height, 8)
 		m.list.input.SetWidth(m.width - 4)
-		m.tasks.input.SetWidth(m.width - 14)
 		m.diff.wrap(m.width)
 	case spinMsg:
 		m.spin++
 		return m, tea.Batch(m.watchTest(), m.spinTick())
 	case refreshMsg:
-		m.loadTasks()
-		return m, tea.Batch(m.loadList(true), m.loadMine(true), m.loadBoard(true), m.checkLinks(), refreshTick())
+		m.loadHidden()
+		return m, tea.Batch(m.loadList(true), m.loadMine(true), m.loadBoard(true), refreshTick())
 	case listMsg:
 		m.gotList(msg)
 	case reviewMsg:
@@ -198,8 +190,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.loadList(false), m.loadMine(false)) // for the status in the lists
 	case mineMsg:
 		m.gotMine(msg)
-	case closedMsg:
-		m.finish(msg.refs...)
 	case boardMsg, planMsg, startedMsg, testEndedMsg, commentedMsg:
 		return m, m.testUpdate(msg)
 	case fixedMsg:
@@ -230,8 +220,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch {
 		case m.fixes[msg.key] != nil:
 			m.gotFixEdit(msg)
-		case msg.index == taskIndex:
-			m.gotTask(msg)
 		case msg.index == commentIndex:
 			m.gotComment(msg)
 		default:
@@ -249,10 +237,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.key(msg)
 	default: // the cursor's blinking, and pasted text
 		var cmd tea.Cmd
-		if m.tasks.input.Focused() {
-			m.tasks.input, cmd = m.tasks.input.Update(msg)
-			return m, cmd
-		}
 		m.list.input, cmd = m.list.input.Update(msg)
 		return m, cmd
 	}
@@ -261,7 +245,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 	m.status, m.failed = "", false
-	typing := m.screen == listScreen && m.list.input.Focused() || m.screen == tasksScreen && (m.tasks.input.Focused() || m.tasks.confirm != nil)
+	typing := m.screen == listScreen && m.list.input.Focused()
 	if k.String() == "ctrl+c" || k.String() == "q" && !typing {
 		return m.quit()
 	}
@@ -270,13 +254,9 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		m.before, m.screen, m.helpTop = m.screen, helpScreen, 0
 		return nil
 	}
-	if k.String() == "T" && m.ShowTasks && !typing && !m.prompting() {
-		m.addTask()
-		return nil
-	}
 	views := m.views()
 	if at := slices.Index(views, m.screen); at >= 0 && !typing {
-		m.loadTasks() // another open app may have changed them
+		m.loadHidden() // another open app may have changed them
 		switch k.String() {
 		case "tab":
 			m.screen = views[(at+1)%len(views)]
@@ -284,7 +264,7 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 		case "shift+tab":
 			m.screen = views[(at+len(views)-1)%len(views)]
 			return nil
-		case "1", "2", "3", "4", "5":
+		case "1", "2", "3", "4":
 			if i := int(k.String()[0] - '1'); i < len(views) {
 				m.screen = views[i]
 			}
@@ -294,8 +274,6 @@ func (m *model) key(k tea.KeyPressMsg) tea.Cmd {
 	switch m.screen {
 	case nextScreen:
 		return m.nextKey(k)
-	case tasksScreen:
-		return m.tasksKey(k)
 	case mineScreen:
 		return m.mineKey(k)
 	case minePRScreen:
@@ -371,8 +349,6 @@ func (m *model) View() tea.View {
 	switch m.screen {
 	case nextScreen:
 		head, body, keys = m.nextView()
-	case tasksScreen:
-		head, body, keys = m.tasksView()
 	case mineScreen:
 		head, body, keys = m.mineView()
 	case minePRScreen:
@@ -435,9 +411,6 @@ func (m *model) busy() bool {
 
 // views are the tabs, in order.
 func (m *model) views() []screen {
-	if m.ShowTasks {
-		return []screen{nextScreen, tasksScreen, listScreen, testScreen, mineScreen}
-	}
 	return []screen{nextScreen, listScreen, testScreen, mineScreen}
 }
 
@@ -455,7 +428,7 @@ func (m *model) menu() string {
 		}
 		return faint.Render(" " + text + " ")
 	}
-	names := map[screen]string{nextScreen: "Queue", tasksScreen: "Tasks", listScreen: "To review", testScreen: "To test", mineScreen: "My PRs"}
+	names := map[screen]string{nextScreen: "Queue", listScreen: "To review", testScreen: "To test", mineScreen: "My PRs"}
 	var tabs []string
 	for i, s := range m.views() {
 		tabs = append(tabs, tab(s, fmt.Sprintf("%d %s", i+1, names[s])))
