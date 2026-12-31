@@ -158,6 +158,26 @@ review threads and failed checks are only in the app: you look at those before t
 
 There is no MCP server: any agent with a shell can run these.
 
+## On your phone
+
+```sh
+worklist serve                       # http://127.0.0.1:7788, prints the login code
+worklist -serve-addr 127.0.0.1:9000 serve
+```
+
+The same queue, reviews, PRs and test reports, made for a phone screen. You can have a PR
+reviewed, read its diff, edit and submit the review, hide queue items, and join or leave the
+merge queue. Starting UI tests, posting their comment, and fixes for your own PRs stay in the
+terminal.
+
+- It only takes connections from this computer. To reach it from your phone, put a reverse
+  proxy with HTTPS in front of it, inside a VPN: it shows private code and acts as you on
+  GitHub. HTTPS is also what makes it installable: open it, then Share → Add to Home Screen.
+- The login code is in `serve-code` next to the database. Delete the file and restart to
+  log every phone out.
+- The computer has to be awake. The lists refresh while you look at them, not in between.
+  Nothing of your PRs is stored on the phone.
+
 ## Config file
 
 Any flag can be set in `~/.config/worklist/config` (or under
@@ -455,9 +475,10 @@ internal/totest/       the issues to test on the board, and posting a test's
                        comment (ticking ACs, moving the issue)
 internal/tui/          the terminal UI
 internal/cli/          the commands for agents and scripts
+internal/web/          the app for your phone: a small server, its pages and the PWA
 ```
 
 `github`, `circleci`, `db`, and `agent` (which uses `db`) don't depend on the rest; `review`
 and `uitest` build on them, `watch` and `prlist` on `review`, `totest` on
-`uitest`, `queue` on `prlist` and `totest`, and `tui`
-and `cli` on all of these except `watch`.
+`uitest`, `queue` on `prlist` and `totest`, and `tui`,
+`web` and `cli` on all of these except `watch`.

@@ -1,0 +1,82 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f5f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17151c" media="(prefers-color-scheme: dark)">
+<title>{{.}} · worklist</title>
+<link rel="manifest" href="/static/app.webmanifest">
+<link rel="icon" href="/static/icon-192.png">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>{{end}}
+
+{{define "messages"}}
+{{with .Note}}<p class="note good" role="status">{{.}}</p>{{end}}
+{{with .Err}}<p class="note bad" role="alert">{{.}}</p>{{end}}
+{{end}}
+
+{{define "tabs"}}
+<nav class="tabs" aria-label="Views">
+  <a href="/"{{if eq . "/"}} aria-current="page"{{end}}>Queue</a>
+  <a href="/reviews"{{if eq . "/reviews"}} aria-current="page"{{end}}>To review</a>
+  <a href="/test"{{if eq . "/test"}} aria-current="page"{{end}}>To test</a>
+  <a href="/mine"{{if eq . "/mine"}} aria-current="page"{{end}}>My PRs</a>
+</nav>
+</body></html>{{end}}
+
+{{define "back"}}<header class="bar"><a class="back" href="/">‹ Back</a><span>{{.}}</span></header>{{end}}
+
+{{define "login"}}{{template "head" "Log in"}}
+<main class="login">
+  <img src="/static/icon-192.png" width="96" height="96" alt="">
+  <h1>worklist</h1>
+  <form method="post" action="/login">
+    <input type="text" name="username" value="worklist" autocomplete="username" hidden>
+    <label for="code">Login code</label>
+    <input id="code" type="password" name="code" autocomplete="current-password" autocapitalize="characters" required autofocus>
+    {{with .}}<p class="bad" role="alert">{{.}}</p>{{end}}
+    <button class="primary">Log in</button>
+  </form>
+  <p class="muted"><code>worklist serve</code> prints the code when it starts.</p>
+</main></body></html>{{end}}
+
+{{define "error"}}{{template "head" .Title}}{{template "back" .Title}}
+<main>{{template "messages" .}}</main>{{template "tabs" ""}}{{end}}
+
+{{define "list"}}{{template "head" .Title}}
+<main{{if .Poll}} data-poll{{end}} data-tab="{{.Tab}}">
+<header class="title">
+  <h1>{{.Title}}</h1>
+  <form method="post" action="/refresh"><input type="hidden" name="tab" value="{{.Tab}}">
+    <button class="quiet"{{if .Poll}} disabled{{end}}>{{if .Poll}}Refreshing…{{else}}Refresh{{end}}</button></form>
+</header>
+{{template "messages" .}}
+{{with .Data}}
+{{with .AsOf}}<p class="muted">{{.}}</p>{{end}}
+<ul class="rows">
+{{range .Rows}}
+  <li{{if .Hidden}} class="away"{{end}}>
+    <a class="row" href="{{.Href}}"{{if external .Href}} target="_blank" rel="noopener"{{end}}>
+      <strong>{{.Title}}</strong>
+      {{if or .Why .Status}}<span class="state">{{if .Why}}<span class="{{.Tone}}">{{.Why}}</span>{{end}}{{if .Status}}<span class="chip {{tone .Kind}}">{{.Status}}</span>{{end}}</span>{{end}}
+      <span class="meta">{{range $i, $m := .Meta}}{{if $i}} · {{end}}{{$m}}{{end}}</span>
+    </a>
+    {{if .ID}}
+    <details class="more"><summary aria-label="Hide or show">⋯</summary>
+      <form method="post" action="/hide"><input type="hidden" name="id" value="{{.ID}}">
+        {{if .Hidden}}<button name="until" value="">Show again{{if eq .Hidden "tomorrow"}} (back tomorrow){{end}}</button>
+        {{else}}<button name="until" value="tomorrow">Hide until tomorrow</button><button name="until" value="always">Hide for good</button>{{end}}
+      </form></details>
+    {{end}}
+  </li>
+{{end}}
+</ul>
+{{if not .Rows}}<p class="empty">{{if .Loading}}Loading…{{else}}{{.Empty}}{{end}}</p>{{end}}
+{{if .Hidden}}<p class="foot">{{if .All}}<a href="/">Leave out the {{.Hidden}} hidden</a>{{else}}<a href="/?hidden">Show {{.Hidden}} hidden</a>{{end}}</p>{{end}}
+{{if .Old}}<p class="foot muted">{{.Old}} without an update for 7 days, only in To review</p>{{end}}
+{{end}}
+</main>{{template "tabs" .Tab}}{{end}}

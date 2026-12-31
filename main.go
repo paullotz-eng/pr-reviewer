@@ -10,6 +10,8 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -32,10 +34,11 @@ import (
 	"worklist/internal/tui"
 	"worklist/internal/uitest"
 	"worklist/internal/watch"
+	"worklist/internal/web"
 )
 
 func main() {
-	// "worklist tui" still works, from when there was a web app too.
+	// "worklist tui" still works, from when the web app was the default.
 	if len(os.Args) > 1 && os.Args[1] == "tui" {
 		os.Args = append(os.Args[:1], os.Args[2:]...)
 	}
@@ -119,6 +122,26 @@ func main() {
 			&prlist.Mine{Repo: s.repo, Org: org, Me: me, Reviewer: reviewer}
 	}
 
+	if flag.Arg(0) == "serve" {
+		me, org, members := lookupTeam(s.team)
+		toTest.Me = me
+		prs, mine := lists(me, org, members)
+		prs.Restore(store)
+		mine.Restore(store)
+		toTest.Restore(store)
+		err := serve(ctx, s.serveAddr, filepath.Join(dataDir, "serve-code"), &web.Server{
+			Ctx: ctx, Me: me, PRs: prs, Mine: mine, ToTest: toTest, Tester: tester, Reviewer: reviewer, Hidden: queue.NewHidden(store),
+		})
+		stop()
+		reviewer.Wait(10 * time.Second)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			store.Close()
+			os.Exit(1)
+		}
+		return
+	}
+
 	if command {
 		c := cli.App{
 			Repo: cmp.Or(s.repo, tester.Repo()), Reviewer: reviewer, Tester: tester, Hidden: queue.NewHidden(store), ToTest: toTest,
@@ -186,6 +209,33 @@ func main() {
 	if err != nil && !errors.Is(err, tea.ErrProgramKilled) {
 		fmt.Fprintln(os.Stderr, err)
 	}
+}
+
+// serve runs the app for your phone on addr until ctx is cancelled.
+func serve(ctx context.Context, addr, codeFile string, s *web.Server) error {
+	var err error
+	if s.Code, err = web.LoadCode(codeFile); err != nil {
+		return err
+	}
+	l, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("worklist is on http://%s\nLogin code: %s\n", l.Addr(), s.Code)
+	if ip := l.Addr().(*net.TCPAddr).IP; !ip.IsLoopback() {
+		fmt.Println("Careful: this isn't encrypted, so anyone on the network could read along. Put HTTPS in front of it.")
+	}
+	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	go func() {
+		<-ctx.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		srv.Shutdown(ctx)
+	}()
+	if err := srv.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 // importJSON moves the JSON files the app kept before SQLite into the

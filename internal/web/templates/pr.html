@@ -1,0 +1,91 @@
+{{define "pr"}}{{template "head" .Title}}{{template "back" .Title}}
+{{$p := .Data}}{{$pr := .Data.PR}}
+<main{{if .Poll}} data-poll{{end}}>
+<h1 class="pr">{{$pr.Title}}</h1>
+<p class="meta">@{{$pr.Author}} · updated {{ago $pr.UpdatedAt}}{{if $pr.IsDraft}} · draft{{end}}</p>
+<p class="links"><a href="{{$p.Path}}/diff">Diff</a><a href="{{$pr.URL}}" target="_blank" rel="noopener">GitHub</a></p>
+{{template "messages" .}}
+{{if $p.Running}}
+<p class="note info">Reviewing… This takes a few minutes, and goes on when you lock the phone.</p>
+{{else if not $p.Rev}}
+<p>There is no review yet.</p>
+<form method="post" action="{{$p.Path}}/review"><button class="primary">Review it</button></form>
+{{else}}{{with $p.Rev}}
+{{if $p.Outdated}}
+<div class="note warn"><p>The PR has new commits since this review, so it can't be submitted.</p>
+<form method="post" action="{{$p.Path}}/review"><button name="only" value="new">Review the new commits</button></form></div>
+{{end}}
+{{with .Overview}}<h2>What it does</h2><div class="prose">{{prose .}}</div>{{end}}
+<h2>Verdict: {{verdict .Verdict}}</h2><div class="prose">{{prose .Summary}}</div>
+
+<form method="post" action="{{$p.Path}}/submit" data-submit="{{$p.Path}}">
+<input type="hidden" name="print" value="{{$p.Print}}">
+{{if $p.Comments}}<h2>{{len $p.Comments}} comment{{if ne (len $p.Comments) 1}}s{{end}}</h2>{{end}}
+{{range $p.Comments}}
+<article class="comment{{if eq .Decoration "blocking"}} blocking{{end}}">
+  <p class="label"><span class="{{if eq .Decoration "blocking"}}bad{{else}}warn{{end}}">{{.Label}}{{with .Decoration}} · {{.}}{{end}}</span>{{if .Earlier}} · still open{{end}}</p>
+  <h3>{{prose .Subject}}</h3>
+  {{if .File}}<a class="file" href="{{diffLink $p.Path .File .Line}}">{{.File}}:{{.Line}}</a>{{end}}
+  {{with .Discussion}}<div class="prose">{{prose .}}</div>{{end}}
+  {{with .Challenge}}<p class="muted">{{.}}</p>{{end}}
+  {{if .PostedURL}}<p><a class="good" href="{{.PostedURL}}" target="_blank" rel="noopener">✓ posted</a></p>
+  {{else if not $p.Own}}
+  <label class="pick"><input type="checkbox" name="pick{{.I}}"{{if .Picked}} checked{{end}}> Post it</label>
+  <details><summary>Edit the text</summary>
+    <textarea name="body{{.I}}" rows="8" aria-label="Text of the comment">
+{{.Text}}</textarea></details>
+  {{end}}
+</article>
+{{end}}
+{{if $p.Own}}<p class="muted">This is your own PR: nothing is posted on it.</p>
+{{else}}
+<section class="submit">
+  <h2>Submit your review</h2>
+  <fieldset><legend>Verdict</legend>
+    <label><input type="radio" name="event" value="COMMENT" data-does="Comment on"{{if eq $p.Event "COMMENT"}} checked{{end}}> Comment</label>
+    <label><input type="radio" name="event" value="APPROVE" data-does="Approve"{{if eq $p.Event "APPROVE"}} checked{{end}}> Approve</label>
+    <label><input type="radio" name="event" value="REQUEST_CHANGES" data-does="Request changes on"{{if eq $p.Event "REQUEST_CHANGES"}} checked{{end}}> Request changes</label>
+  </fieldset>
+  <label for="summary">Summary, optional</label>
+  <textarea id="summary" name="summary" rows="3">
+{{$p.Summary}}</textarea>
+  <button class="primary"{{if $p.Outdated}} disabled{{end}}>Submit on GitHub</button>
+</section>
+{{end}}
+</form>
+<details class="again"><summary>Review it again</summary>
+  <p class="muted">Replaces this review{{if $p.Open}} and its {{$p.Open}} comment{{if ne $p.Open 1}}s{{end}} not posted yet{{end}}.</p>
+  <form method="post" action="{{$p.Path}}/review"><button>Write a new review</button></form></details>
+{{end}}{{end}}
+</main>{{template "tabs" ""}}{{end}}
+
+{{define "diff"}}{{template "head" .Title}}
+<header class="bar"><a class="back" href="{{.Data.Back}}">‹ Back</a><span>{{.Title}}</span></header>
+<main data-keep>
+{{range .Data.Files}}
+<details class="diff"{{if .Open}} open{{end}}><summary><span class="name">{{.Name}}</span> <span class="good">+{{.Added}}</span> <span class="bad">−{{.Cut}}</span></summary>
+<div class="code">{{range .Lines}}<div class="{{.Kind}}{{if .At}} at{{end}}"{{if .At}} id="at"{{end}}>{{.Text}}</div>{{end}}</div></details>
+{{else}}<p class="empty">Nothing changed.</p>{{end}}
+</main>{{template "tabs" ""}}{{end}}
+
+{{define "mine"}}{{template "head" .Title}}{{template "back" .Title}}
+{{$d := .Data}}{{$pr := .Data.PR}}
+<main{{if .Poll}} data-poll{{end}}>
+<h1 class="pr">{{$pr.Title}}</h1>
+<p class="{{$d.Tone}}"><strong>{{$pr.Ready.Text}}</strong></p>
+<p class="links"><a href="{{$d.Review}}">Self-review</a><a href="{{$d.Review}}/diff">Diff</a><a href="{{$pr.URL}}" target="_blank" rel="noopener">GitHub</a></p>
+{{template "messages" .}}
+{{with $pr.Merge}}{{if .Approvals}}<p>Approved by {{range $i, $a := .Approvals}}{{if $i}}, {{end}}@{{$a}}{{end}}</p>{{end}}{{end}}
+{{if $d.In}}
+<form method="post" action="{{$d.Path}}/merge-queue" data-confirm="Take it out of the merge queue?"><button name="do" value="leave">Leave the merge queue</button></form>
+{{else if $d.CanJoin}}
+<form method="post" action="{{$d.Path}}/merge-queue" data-confirm="{{if $pr.Ready.OK}}Add it to the merge queue?{{else if $pr.CanMerge}}GitHub allows merging it, but: {{$pr.Ready.Text}}. Add it to the merge queue anyway?{{else}}It can't merge yet. Have it join the merge queue by itself as soon as it can?{{end}}">
+<button name="do" value="join" class="primary">{{if $pr.CanMerge}}Add to the merge queue{{else}}Join the merge queue when it can{{end}}</button></form>
+{{end}}
+{{with $d.Threads}}<h2>{{len .}} unresolved thread{{if ne (len .) 1}}s{{end}}</h2>
+{{range .}}<article class="comment">
+  <a class="file" href="{{diffLink $d.Review .Path .Line}}">{{.Path}}:{{.Line}}</a>{{if .Outdated}} <span class="muted">outdated</span>{{end}}
+  {{range .Comments}}<p class="meta">@{{.Author}} · {{ago .CreatedAt}}</p><div class="prose">{{prose .Body}}</div>
+  {{end}}{{range $i, $c := .Comments}}{{if not $i}}<p><a href="{{$c.URL}}" target="_blank" rel="noopener">Answer on GitHub</a></p>{{end}}{{end}}
+</article>{{end}}{{end}}
+</main>{{template "tabs" ""}}{{end}}
