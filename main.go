@@ -221,10 +221,17 @@ func serve(ctx context.Context, addr, codeFile string, s *web.Server) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("worklist is on http://%s\nLogin code: %s\n", l.Addr(), s.Code)
-	if ip := l.Addr().(*net.TCPAddr).IP; !ip.IsLoopback() {
-		fmt.Println("Careful: this isn't encrypted, so anyone on the network could read along. Put HTTPS in front of it.")
+	at := l.Addr().(*net.TCPAddr)
+	address := web.Address(at)
+	if !at.IP.IsLoopback() {
+		code, err := web.QR(web.LoginLink(address, s.Code))
+		if err != nil {
+			return err
+		}
+		fmt.Printf("%s\nScan it with your phone, on the same Wi-Fi: it logs you in, so don't share it.\n", code)
+		fmt.Println("The connection isn't encrypted: only use it on a network you trust.")
 	}
+	fmt.Printf("%s\nLogin code: %s\n", address, s.Code)
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {
 		<-ctx.Done()

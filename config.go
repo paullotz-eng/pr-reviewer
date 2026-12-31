@@ -111,8 +111,8 @@ func parseSettings() settings {
 	flag.BoolVar(&s.notify, "notify", true,
 		"show a desktop notification when one of your PRs can merge, gets a review or fails its checks")
 
-	flag.StringVar(&s.serveAddr, "serve-addr", "127.0.0.1:7788",
-		"address that the serve command listens on. The default only takes connections from this computer")
+	flag.StringVar(&s.serveAddr, "serve-addr", ":7788",
+		"address that the serve command listens on. The default takes connections from your network; 127.0.0.1:7788 only from this computer")
 
 	if err := loadConfig(flag.CommandLine, configPath()); err != nil {
 		log.Fatal(err)

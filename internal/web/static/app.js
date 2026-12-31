@@ -47,5 +47,13 @@ addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 if (main()?.dataset.tab) sessionStorage.setItem("tab", main().dataset.tab);
 else document.querySelector('.back[href="/"]')?.setAttribute("href", sessionStorage.getItem("tab") || "/");
 
+// The QR code's link carries the login code behind the #.
+const code = document.querySelector("#code");
+if (code && location.hash.length > 1) {
+  code.value = decodeURIComponent(location.hash.slice(1));
+  history.replaceState(null, "", "/login");
+  code.form.requestSubmit();
+}
+
 navigator.serviceWorker?.register("/sw.js");
 look();

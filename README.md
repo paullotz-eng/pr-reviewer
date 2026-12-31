@@ -161,8 +161,8 @@ There is no MCP server: any agent with a shell can run these.
 ## On your phone
 
 ```sh
-worklist serve                       # http://127.0.0.1:7788, prints the login code
-worklist -serve-addr 127.0.0.1:9000 serve
+worklist serve                                 # shows a QR code: scan it, and you're logged in
+worklist -serve-addr 127.0.0.1:7788 serve      # only for this computer, or a proxy on it
 ```
 
 The same queue, reviews, PRs and test reports, made for a phone screen. You can have a PR
@@ -170,13 +170,16 @@ reviewed, read its diff, edit and submit the review, hide queue items, and join 
 merge queue. Starting UI tests, posting their comment, and fixes for your own PRs stay in the
 terminal.
 
-- It only takes connections from this computer. To reach it from your phone, put a reverse
-  proxy with HTTPS in front of it, inside a VPN: it shows private code and acts as you on
-  GitHub. HTTPS is also what makes it installable: open it, then Share → Add to Home Screen.
-- The login code is in `serve-code` next to the database. Delete the file and restart to
-  log every phone out.
-- The computer has to be awake. The lists refresh while you look at them, not in between.
-  Nothing of your PRs is stored on the phone.
+- **Network:** the phone has to be on the same network, and the computer awake. The connection
+  isn't encrypted, and the app shows private code and acts as you on GitHub: only use it on a
+  network you trust, or put a proxy with HTTPS in front of it.
+- **Home screen:** Share → Add to Home Screen. The installed app may ask for the login code
+  once; it is printed below the QR code. The page that says the server can't be reached only
+  works over HTTPS.
+- **Login:** the code is in `serve-code` next to the database, and stays the same. Delete the
+  file and restart to log every phone out.
+- **Data:** the lists refresh while you look at them, not in between. Nothing of your PRs is
+  stored on the phone.
 
 ## Config file
 

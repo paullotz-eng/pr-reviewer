@@ -56,7 +56,7 @@ REF is a number in the default repo, owner/name#12 or a GitHub link.
 submit, post and merge-queue change GitHub: they only show what they would do,
 until you add -yes.
 
-  serve                 the app for your phone, on -serve-addr; prints the login code
+  serve                 the app for your phone, on -serve-addr; shows a QR code that logs in
 `
 
 // App is what the commands work on.
